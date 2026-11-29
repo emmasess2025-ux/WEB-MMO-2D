@@ -449,10 +449,204 @@ window.AargonChunkVersions = chunkVersions;
 
 let chunksBakedZoom = 0; // Track zoom level
 
+// =========================================================
+// 🚀 RUNG 2 — DENSE PER-CHUNK TILE INDEX
+// The old bake did up to 15.360 Map.get() calls per chunk, each
+// with a freshly allocated template string. Now every chunk is
+// flattened ONCE into typed arrays and the bake just reads them.
+// The index outlives canvas eviction, so walking back over old
+// ground no longer pays the full scan again.
+// =========================================================
+const LAYERS_TOTAL = 16;
+const CHUNK_OVERHEAD_LAYER = 8;   // layers 8..15 are drawn above the player
+const CHUNK_INDEX_CAP = 400;      // chunks kept in the dense index (a few MB)
+
+// chunkKey -> { count, px, py, layer, tileId, rot, hasOverhead }
+const chunkTileIndex = new Map();
+
+function invalidateChunkIndex(cx, cy) {
+    chunkTileIndex.delete(`${cx},${cy}`);
+}
+
+// Called when the whole world is replaced (planet change / reload).
+function resetChunkWorldCache() {
+    chunkTileIndex.clear();
+    if (typeof chunkSchedulerReset === 'function') chunkSchedulerReset();
+}
+
+function getChunkTileIndex(cx, cy) {
+    const chunkKey = `${cx},${cy}`;
+    const cached = chunkTileIndex.get(chunkKey);
+    if (cached) return cached;
+
+    // Cap the index so long sessions on mobile cannot grow it forever.
+    while (chunkTileIndex.size >= CHUNK_INDEX_CAP) {
+        const oldest = chunkTileIndex.keys().next().value;
+        if (oldest === undefined) break;
+        chunkTileIndex.delete(oldest);
+    }
+
+    const startX = cx * CHUNK_SIZE;
+    const startY = cy * CHUNK_SIZE;
+
+    // Staging arrays: allocated once per chunk build, then frozen into typed arrays.
+    const px = [], py = [], layer = [], tileId = [], rot = [];
+    let hasOverhead = false;
+
+    // Cell-major, then layer — EXACTLY the order the original bake nested its
+    // loops (r -> c -> l), so the draw sequence and any layer occlusion stay
+    // pixel-identical. Do not "optimise" this into layer-major.
+    for (let r = 0; r < CHUNK_SIZE; r++) {
+        const wy = startY + r;
+        const pyTile = r * TILE_SIZE;
+        for (let c = 0; c < CHUNK_SIZE; c++) {
+            const wx = startX + c;
+            const pxTile = c * TILE_SIZE;
+            for (let l = 0; l < LAYERS_TOTAL; l++) {
+                const td = worldMap.get(`${wx},${wy},${l}`);
+                if (!td) continue;
+                px.push(pxTile);
+                py.push(pyTile);
+                layer.push(l);
+                tileId.push(td.tileId);
+                rot.push(td.rotation || 0);
+                if (l >= CHUNK_OVERHEAD_LAYER) hasOverhead = true;
+            }
+        }
+    }
+
+    const entry = {
+        count: px.length,
+        px: Uint16Array.from(px),
+        py: Uint16Array.from(py),
+        layer: Uint8Array.from(layer),
+        tileId: Int32Array.from(tileId),
+        rot: Int16Array.from(rot),
+        hasOverhead: hasOverhead
+    };
+    chunkTileIndex.set(chunkKey, entry);
+    return entry;
+}
+
 function markChunkDirty(tileX, tileY) {
     const cx = Math.floor(tileX / CHUNK_SIZE);
     const cy = Math.floor(tileY / CHUNK_SIZE);
     dirtyChunks.add(`${cx},${cy}`);
+    // The dense index is rebuilt from worldMap on the next bake.
+    invalidateChunkIndex(cx, cy);
+}
+
+// =========================================================
+// 🚀 RUNG 1 — BUDGETED BAKE SCHEDULER
+// Baking used to run inline: every missing visible chunk was
+// baked synchronously in the same frame, which is where the
+// half-second freezes came from. Now work is queued, spent by
+// wall-clock milliseconds per frame, and pre-baked in a ring
+// AHEAD of the camera so the player never arrives first.
+// =========================================================
+const CHUNK_PREFETCH_RING = 2;     // extra chunks baked ahead of the viewport
+const MAX_FLOOR_CHUNKS = 80;       // 512×512 canvases ≈ 1 MB each
+const MAX_OVERHEAD_CHUNKS = 48;
+
+const chunkScheduler = {
+    queue: [],
+    cursor: 0,
+    lastSig: '',
+    lastScan: 0,
+    lastEvict: 0
+};
+
+function chunkSchedulerReset() {
+    chunkScheduler.queue = [];
+    chunkScheduler.cursor = 0;
+    chunkScheduler.lastSig = '';
+    chunkScheduler.lastScan = 0;
+}
+
+function scheduleChunkBaking(minCX, maxCX, minCY, maxCY) {
+    const now = performance.now();
+    const sig = `${minCX},${maxCX},${minCY},${maxCY}`;
+    // Rebuild the work list only when the camera crosses a chunk border,
+    // or every 250 ms as a safety net. No per-frame allocation.
+    if (sig === chunkScheduler.lastSig && (now - chunkScheduler.lastScan) < 250) return;
+    chunkScheduler.lastSig = sig;
+    chunkScheduler.lastScan = now;
+
+    const cxMid = (minCX + maxCX) / 2;
+    const cyMid = (minCY + maxCY) / 2;
+    const jobs = [];
+    for (let cy = minCY - CHUNK_PREFETCH_RING; cy <= maxCY + CHUNK_PREFETCH_RING; cy++) {
+        for (let cx = minCX - CHUNK_PREFETCH_RING; cx <= maxCX + CHUNK_PREFETCH_RING; cx++) {
+            const key = `${cx},${cy}`;
+            if (floorChunks.has(key)) continue;
+            jobs.push({ cx: cx, cy: cy, key: key, d: Math.abs(cx - cxMid) + Math.abs(cy - cyMid) });
+        }
+    }
+    jobs.sort((a, b) => a.d - b.d);   // nearest first: the player's own chunk is always ready
+    chunkScheduler.queue = jobs;
+    chunkScheduler.cursor = 0;
+}
+
+function runBakeBudget() {
+    const budgetMs = isTouchDevice ? 3.5 : 5.0;
+    const t0 = performance.now();
+
+    // 1) Edits and network tile updates get priority over prefetch.
+    while (dirtyChunks.size > 0) {
+        const key = dirtyChunks.values().next().value;
+        dirtyChunks.delete(key);
+        const comma = key.indexOf(',');
+        const cx = Number(key.slice(0, comma));
+        const cy = Number(key.slice(comma + 1));
+        rebakeChunk(cx, cy);
+        if (performance.now() - t0 > budgetMs) return;
+    }
+
+    // 2) Prefetch / catch-up ring, nearest chunks first.
+    const q = chunkScheduler.queue;
+    while (chunkScheduler.cursor < q.length) {
+        if (performance.now() - t0 > budgetMs) return;
+        const job = q[chunkScheduler.cursor++];
+        if (floorChunks.has(job.key)) continue;
+        rebakeChunk(job.cx, job.cy);
+    }
+}
+
+// Drop far-away chunk canvases without touching the dense index, so
+// returning to an area re-bakes from typed arrays instead of worldMap.
+function evictDistantChunks(minCX, maxCX, minCY, maxCY, force) {
+    const now = performance.now();
+    if (!force && (now - chunkScheduler.lastEvict) < 500) return;
+    chunkScheduler.lastEvict = now;
+
+    const floorOverflow = floorChunks.size - MAX_FLOOR_CHUNKS;
+    const overheadOverflow = overheadChunks.size - MAX_OVERHEAD_CHUNKS;
+    let excess = Math.max(floorOverflow, overheadOverflow, 0);
+    if (excess <= 0) return;
+
+    const cxMid = (minCX + maxCX) / 2;
+    const cyMid = (minCY + maxCY) / 2;
+    const away = [];
+    for (const key of floorChunks.keys()) {
+        const comma = key.indexOf(',');
+        const cx = Number(key.slice(0, comma));
+        const cy = Number(key.slice(comma + 1));
+        // Never drop a chunk that is on screen this frame.
+        if (cx >= minCX && cx <= maxCX && cy >= minCY && cy <= maxCY) continue;
+        away.push({ key: key, d: Math.abs(cx - cxMid) + Math.abs(cy - cyMid) });
+    }
+    away.sort((a, b) => b.d - a.d);   // furthest first
+
+    for (let i = 0; i < away.length && excess > 0; i++) {
+        const key = away[i].key;
+        const canvas = floorChunks.get(key);
+        if (canvas) canvas.width = 0;   // release the backing store now
+        floorChunks.delete(key);
+        const oCanvas = overheadChunks.get(key);
+        if (oCanvas) oCanvas.width = 0;
+        overheadChunks.delete(key);
+        excess--;
+    }
 }
 
 function rebakeChunk(cx, cy) {
@@ -464,29 +658,13 @@ function rebakeChunk(cx, cy) {
 
     const chunkPixelSize = CHUNK_SIZE * TILE_SIZE;
 
-    // 🛑 OPTIMIZACIÓN: Solo crear oCanvas si de verdad hay tiles aéreos en este chunk
-    let hasOverhead = false;
-    const startX = cx * CHUNK_SIZE;
-    const startY = cy * CHUNK_SIZE;
-
-    // Editor Pixi: respect active/hidden layers when baking chunk textures.
+    // Dense per-chunk index: computed once and reused across bakes.
     const editorPixiBake = !!(window.AargonEditorPixiActive && typeof editMode !== 'undefined' && editMode);
     const hiddenLayerSet = (editorPixiBake && typeof hiddenLayers !== 'undefined') ? hiddenLayers : null;
     const editorActiveLayer = (editorPixiBake && typeof activeLayer !== 'undefined') ? activeLayer : -1;
-    const maxOverheadLayer = editorPixiBake ? 15 : 14;
-
-    for (let r = startY; r < startY + CHUNK_SIZE; r++) {
-        for (let c = startX; c < startX + CHUNK_SIZE; c++) {
-            for (let l = 8; l <= maxOverheadLayer; l++) {
-                if (worldMap.has(`${c},${r},${l}`)) {
-                    hasOverhead = true;
-                    break;
-                }
-            }
-            if (hasOverhead) break;
-        }
-        if (hasOverhead) break;
-    }
+    const maxBakeLayer = editorPixiBake ? 15 : 14;
+    const idx = getChunkTileIndex(cx, cy);
+    const hasOverhead = idx.hasOverhead;
 
     if (!fCanvas) {
         fCanvas = document.createElement('canvas');
@@ -524,47 +702,53 @@ function rebakeChunk(cx, cy) {
     }
 
     // Dibujar solo los tiles que pertenecen a este chunk en escala 1:1 (PERFECT PIXEL)
-    const maxBakeLayer = editorPixiBake ? 15 : 14;
-    for (let r = startY; r < startY + CHUNK_SIZE; r++) {
-        for (let c = startX; c < startX + CHUNK_SIZE; c++) {
-            for (let l = 0; l <= maxBakeLayer; l++) {
-                const tileData = worldMap.get(`${c},${r},${l}`);
-                if (!tileData) continue;
-                if (editorPixiBake && hiddenLayerSet && hiddenLayerSet.has(l)) continue;
+    if (idx.count === 0) return;
 
-                let targetCtx = (l >= 8) ? oCtx : fCtx;
-                if (!targetCtx) continue;
+    let lastTileId = -1;
+    let lastTs = null;
 
-                if (editorPixiBake) {
-                    targetCtx.globalAlpha = (l === editorActiveLayer) ? 1 : 0.3;
-                } else {
-                    targetCtx.globalAlpha = 1;
-                }
+    for (let i = 0; i < idx.count; i++) {
+        const l = idx.layer[i];
+        if (l > maxBakeLayer) continue;
+        if (editorPixiBake && hiddenLayerSet && hiddenLayerSet.has(l)) continue;
+        const targetCtx = (l >= CHUNK_OVERHEAD_LAYER) ? oCtx : fCtx;
+        if (!targetCtx) continue;
+        if (editorPixiBake) {
+            targetCtx.globalAlpha = (l === editorActiveLayer) ? 1 : 0.3;
+        } else {
+            targetCtx.globalAlpha = 1;
+        }
 
-                const tsData = getTilesetData(tileData.tileId);
-                if (!tsData || !tsData.img) continue;
+        // Consecutive tiles usually share a tileset — memoise the lookup.
+        const id = idx.tileId[i];
+        if (id !== lastTileId) {
+            lastTs = getTilesetData(id);
+            lastTileId = id;
+        }
+        const tsData = lastTs;
+        if (!tsData || !tsData.img) continue;
 
-                const tilesPerRow = Math.floor(tsData.img.width / TILE_SIZE);
-                const sx = (tsData.localId % tilesPerRow) * TILE_SIZE;
-                const sy = Math.floor(tsData.localId / tilesPerRow) * TILE_SIZE;
+        const tilesPerRow = Math.floor(tsData.img.width / TILE_SIZE);
+        if (tilesPerRow < 1) continue;   // still decoding
 
-                const drawX = (c - startX) * TILE_SIZE;
-                const drawY = (r - startY) * TILE_SIZE;
+        const sx = (tsData.localId % tilesPerRow) * TILE_SIZE;
+        const sy = Math.floor(tsData.localId / tilesPerRow) * TILE_SIZE;
 
-                const tileRot = tileData.rotation || 0;
+        const drawX = idx.px[i];
+        const drawY = idx.py[i];
 
-                if (tileRot !== 0) {
-                    targetCtx.save();
-                    targetCtx.translate(drawX + TILE_SIZE / 2, drawY + TILE_SIZE / 2);
-                    targetCtx.rotate(tileRot * Math.PI / 180);
-                    targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
-                        -TILE_SIZE / 2, -TILE_SIZE / 2, TILE_SIZE, TILE_SIZE);
-                    targetCtx.restore();
-                } else {
-                    targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
-                        drawX, drawY, TILE_SIZE, TILE_SIZE);
-                }
-            }
+        const tileRot = idx.rot[i];
+
+        if (tileRot !== 0) {
+            targetCtx.save();
+            targetCtx.translate(drawX + TILE_SIZE / 2, drawY + TILE_SIZE / 2);
+            targetCtx.rotate(tileRot * Math.PI / 180);
+            targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
+                -TILE_SIZE / 2, -TILE_SIZE / 2, TILE_SIZE, TILE_SIZE);
+            targetCtx.restore();
+        } else {
+            targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
+                drawX, drawY, TILE_SIZE, TILE_SIZE);
         }
     }
 

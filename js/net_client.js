@@ -1550,6 +1550,7 @@ ws.onmessage = (event) => {
                     floorChunks.clear();
                     overheadChunks.clear();
                     dirtyChunks.clear();
+                    if (typeof chunkSchedulerReset === 'function') chunkSchedulerReset();
                 }
             };
             const img = loadCountedImage(ts.src, clearChunks);
@@ -1657,6 +1658,7 @@ ws.onmessage = (event) => {
         }
         if (data.worldMap) {
             worldMap.clear();
+            if (typeof resetChunkWorldCache === 'function') resetChunkWorldCache();
             // Si el init trae el mapa vacío, el servidor lo enviará por lotes (map_chunk)
             window.mapStreamExpected = Array.isArray(data.worldMap) && data.worldMap.length === 0;
             window.mapStreamDone = false;

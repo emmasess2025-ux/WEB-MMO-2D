@@ -3316,40 +3316,32 @@ function _real_update(currentTime) {
         const minCY = Math.floor((minWorldY / TILE_SIZE) / CHUNK_SIZE);
         const maxCY = Math.floor((maxWorldY / TILE_SIZE) / CHUNK_SIZE);
 
-        // 🚀 EL FIX MAXIMO DE MEMORIA (JIT BAKING & GARBAGE COLLECTION)
-        // Mantén solo los chunks cercanos en la memoria RAM para no crashear iOS
-        const activeChunkKeys = new Set();
-        for (let cy = minCY - 1; cy <= maxCY + 1; cy++) {
-            for (let cx = minCX - 1; cx <= maxCX + 1; cx++) {
-                activeChunkKeys.add(`${cx},${cy}`);
+        // 🚀 RUNG 1: BUDGETED BAKING
+        // Schedule → spend a few milliseconds → draw what is ready.
+        // The prefetch ring means a visible chunk is almost always baked
+        // before the player can walk into it, so no frame ever eats a
+        // multi-chunk synchronous bake again.
+        scheduleChunkBaking(minCX, maxCX, minCY, maxCY);
+        runBakeBudget();
+        evictDistantChunks(minCX, maxCX, minCY, maxCY, false);
+
+        // Spawn / teleport safety net: if most of the screen has no canvas
+        // (first load, planet change), bake synchronously but bounded. This
+        // runs behind the loading screen or the teleport fade, never mid-walk.
+        let missingChunks = 0;
+        for (let cy = minCY; cy <= maxCY; cy++) {
+            for (let cx = minCX; cx <= maxCX; cx++) {
+                if (!floorChunks.has(`${cx},${cy}`)) missingChunks++;
             }
         }
-
-        floorChunks.forEach((canvas, chunkKey) => {
-            if (!activeChunkKeys.has(chunkKey)) {
-                canvas.width = 0; // Liberar RAM
-                floorChunks.delete(chunkKey);
-                if (window.AargonChunkVersions) window.AargonChunkVersions.delete(chunkKey);
-            }
-        });
-        overheadChunks.forEach((canvas, chunkKey) => {
-            if (!activeChunkKeys.has(chunkKey)) {
-                canvas.width = 0; // Liberar RAM
-                overheadChunks.delete(chunkKey);
-                if (window.AargonChunkVersions) window.AargonChunkVersions.delete(chunkKey);
-            }
-        });
-
-        if (dirtyChunks.size > 0) {
-            const REBAKE_BUDGET = 6; // máximo de chunks a rehornar por frame (anti-stutter)
-            let rebaked = 0;
-            for (const chunkKey of dirtyChunks) {
-                if (!activeChunkKeys.has(chunkKey)) { dirtyChunks.delete(chunkKey); continue; }
-                if (rebaked >= REBAKE_BUDGET) continue;
-                const [cx, cy] = chunkKey.split(',').map(Number);
-                rebakeChunk(cx, cy);
-                dirtyChunks.delete(chunkKey);
-                rebaked++;
+        if (missingChunks > 3) {
+            let caughtUp = 0;
+            for (let cy = minCY; cy <= maxCY && caughtUp < 12; cy++) {
+                for (let cx = minCX; cx <= maxCX && caughtUp < 12; cx++) {
+                    if (floorChunks.has(`${cx},${cy}`)) continue;
+                    rebakeChunk(cx, cy);
+                    caughtUp++;
+                }
             }
         }
 
@@ -3358,13 +3350,7 @@ function _real_update(currentTime) {
         for (let cy = minCY; cy <= maxCY; cy++) {
             for (let cx = minCX; cx <= maxCX; cx++) {
                 const chunkKey = `${cx},${cy}`;
-                let fCanvas = floorChunks.get(chunkKey);
-
-                // JIT (Just In Time) Baking!
-                if (!fCanvas) {
-                    rebakeChunk(cx, cy);
-                    fCanvas = floorChunks.get(chunkKey);
-                }
+                const fCanvas = floorChunks.get(chunkKey);
 
                 if (fCanvas) {
                     const chunkStartX = cx * CHUNK_SIZE * TILE_SIZE;
