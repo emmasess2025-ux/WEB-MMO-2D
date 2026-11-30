@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=39">
+    <link rel="stylesheet" href="css/demo_styles.css?v=40">
 </head>
 
 <body>
@@ -701,7 +701,7 @@
     <div id="profile-modal"
         style="display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.05); justify-content: center; align-items: center; z-index: 3700;">
         <div
-            style="width: 600px; height: 350px; background: rgba(30, 30, 30, 0); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 20px; display: flex; position: relative; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            class="profile-card" style="width: 600px; height: 350px; background: rgba(30, 30, 30, 0.6); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 20px; display: flex; position: relative; box-shadow: -5px 5px 25px rgba(0, 0, 0, 0.5);">
 
             <button id="close-profile"
                 style="position: absolute; top: 15px; right: 20px; background: none; border: none; color: rgba(255,255,255,0.5); font-size: 18px; cursor: pointer; z-index: 10; transition: 0.2s;">
@@ -766,14 +766,15 @@
 
                 <div id="profile-main-actions"
                     style="display: none; width: 100%; max-width: 160px; gap: 6px; margin-top: 15px; z-index: 5;">
-                    <button id="add-friend-btn"
-                        style="flex: 1; padding: 5px; border-radius: 5px; border: none; background: #3498db; color: white; font-weight: bold; cursor: pointer; font-size: 11px; font-family: sans-serif;"
-                        data-i18n="profile.addFriend">
-                        Add Friend</button>
-                    <button id="profile-message-btn"
-                        style="width: 28px; padding: 5px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: white; cursor: pointer; font-size: 12px; display: flex; justify-content: center; align-items: center;"><img
-                            src="items/icons/Message-Three-Dots.png" class="pixel-icon"
-                            style="width: 14px; height: 14px;" alt="Mensaje"></button>
+                    <!-- both action buttons are hotbar-style slots; the label
+                         lives in title/aria-label so the icon can stay -->
+                    <button id="add-friend-btn" class="profile-slot" title="Add Friend"
+                        aria-label="Add Friend">
+                        <img src="items/icons/add_friend.png" alt="">
+                    </button>
+                    <button id="profile-message-btn" class="profile-slot" title="Message" aria-label="Message">
+                        <img src="items/icons/Message-Three-Dots.png" alt="Mensaje">
+                    </button>
                 </div>
 
                 <div id="profile-other-controls" style="display: none; flex: 1;"></div>
@@ -3706,7 +3707,7 @@
     <script src="js/minigames/soccer.js?v=31"></script>
     <script src="js/ui_modals.js?v=31"></script>
     <script src="js/ui_settings.js?v=32"></script>
-    <script src="js/ui_phone.js?v=32"></script>
+    <script src="js/ui_phone.js?v=33"></script>
     <script src="js/ui_battlepass.js?v=31"></script>
     <script src="js/ui_tasks.js?v=31"></script>
     <script src="js/ui_chat.js?v=31"></script>

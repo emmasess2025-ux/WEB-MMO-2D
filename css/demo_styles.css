@@ -2180,6 +2180,63 @@
             font-size: 24px;
         }
 
+        /* =========================================================
+           👤 Profile modal — tray material + hotbar-style action slots
+           Card: rgba(30,30,30,.6) + blur(15px), 1px hairline, 20px radius,
+                 -5px 5px 25px shadow (same values as #app-tray).
+           Buttons: 52x52 slots with rgb(0 0 0 / 33%) fill, 1px .2 hairline,
+                 10px radius (same values as .hud-slot and .app-bg).
+           Icons render at integer scale: add_friend.png is 32x32 (1x),
+           Message-Three-Dots.png is 14x13 so it gets exactly 2x = 28px.
+           ========================================================= */
+        #profile-modal .profile-slot {
+            width: 52px;
+            height: 52px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgb(0 0 0 / 33%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background .16s ease, border-color .16s ease, transform .16s cubic-bezier(.4, 0, .2, 1);
+        }
+
+        #profile-modal .profile-slot img {
+            width: 32px;
+            height: 32px;
+            object-fit: contain;
+            image-rendering: pixelated;
+            filter: none;
+        }
+
+        /* 14px art at exactly 2x stays pixel-perfect */
+        #profile-modal #profile-message-btn img {
+            width: 28px;
+            height: 28px;
+        }
+
+        #profile-modal .profile-slot:hover {
+            background: rgba(0, 0, 0, 0.45) !important;
+            border-color: rgba(255, 255, 255, 0.32) !important;
+        }
+
+        #profile-modal .profile-slot:active {
+            transform: scale(0.97);
+        }
+
+        /* already friends / request just sent: brighter outline, no colour */
+        #profile-modal .profile-slot.is-friend {
+            border-color: rgba(255, 255, 255, 0.5) !important;
+        }
+
+        #profile-modal .profile-slot.is-pending {
+            border-color: rgba(255, 255, 255, 0.35) !important;
+            opacity: 0.75;
+        }
+
+
 
 
 

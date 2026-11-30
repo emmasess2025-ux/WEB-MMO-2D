@@ -1,4 +1,4 @@
-﻿// =========================================================
+// =========================================================
 // UI PHONE MODULE: Apps, Modals, Inbox, Social, Profiles
 // =========================================================
 
@@ -273,7 +273,8 @@ function renderProfileUI(targetPlayer, targetId) {
         if (typeof profileOptionsBtn !== 'undefined' && profileOptionsBtn) profileOptionsBtn.style.display = 'none';
         if (mainActionsDiv) mainActionsDiv.style.display = 'flex';
         if (moreOptionsBtn) moreOptionsBtn.style.display = 'block';
-        if (typeof addFriendBtn !== 'undefined' && addFriendBtn) addFriendBtn.style.display = 'block';
+        // add-friend-btn is shown by mainActionsDiv; its own display comes
+        // from CSS (.profile-slot is a flex slot)
 
         const targetAccId = targetPlayer.accountId;
         const targetName = targetPlayer.username;
@@ -281,25 +282,33 @@ function renderProfileUI(targetPlayer, targetId) {
 
         // Add / Remove Friend
         if (typeof addFriendBtn !== 'undefined' && addFriendBtn) {
-            addFriendBtn.style.background = "#3498db";
-            addFriendBtn.style.border = "none";
-            addFriendBtn.style.color = "white";
+            // The button is a hotbar-style slot holding an icon, so the label
+            // lives in title/aria-label instead of innerText (which would wipe
+            // the <img>). State is expressed with classes, not inline styles.
+            const setFriendLabel = (key, fallback) => {
+                const text = (typeof t === 'function') ? t(key) : fallback;
+                addFriendBtn.title = text;
+                addFriendBtn.setAttribute('aria-label', text);
+            };
+            addFriendBtn.classList.toggle('is-friend', !!isFriend);
+            addFriendBtn.classList.remove('is-pending');
 
             if (isFriend) {
-                addFriendBtn.innerText = (typeof t === 'function') ? t('profile.unfriend') : "Unfriend";
+                setFriendLabel('profile.unfriend', 'Unfriend');
                 addFriendBtn.onclick = () => {
                     ws.send(MessagePack.encode({ type: 'remove_friend', targetId: targetAccId }));
                     if (typeof profileModal !== 'undefined') profileModal.style.display = 'none';
                 };
             } else {
-                addFriendBtn.innerText = (typeof t === 'function') ? t('profile.addFriend') : "Add Friend";
+                setFriendLabel('profile.addFriend', 'Add Friend');
                 addFriendBtn.onclick = () => {
                     if (!targetAccId) {
                         alert("No puedes agregar como amigo a un Invitado.");
                         return;
                     }
                     ws.send(MessagePack.encode({ type: 'add_friend', friendAccountId: targetAccId }));
-                    addFriendBtn.innerText = (typeof t === 'function') ? t('profile.friendSent') : "✓ Sent";
+                    setFriendLabel('profile.friendSent', '✓ Sent');
+                    addFriendBtn.classList.add('is-pending');
                     if (!player.friends) player.friends = [];
                     player.friends.push(targetAccId);
                 };
