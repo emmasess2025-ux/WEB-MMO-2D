@@ -2196,15 +2196,31 @@
             width: 84px;
             display: flex;
             align-items: center;
-            justify-content: center;
+            justify-content: flex-start;
             box-sizing: border-box;
-            /* extra bottom padding lifts the stacked slots ~35px above centre */
-            padding-bottom: 70px;
+            /* slots start level with the other two columns, under the divider */
+            padding-top: 90px;
         }
 
-        /* avatar column: centred, then lifted the same way (~30px up) */
+        /* avatar column: starts level with the info column, under the
+           divider, instead of being vertically centred */
         #profile-modal .profile-avatar-col {
-            padding-bottom: 80px !important;
+            justify-content: flex-start !important;
+            padding-top: 90px !important;
+            padding-bottom: 20px !important;
+        }
+
+        /* header/body divider: name + head + badge + close sit above it.
+           80px clears the header block (20px top + 5px margin + 48px head) */
+        #profile-modal .profile-divider {
+            position: absolute;
+            left: 16px;
+            right: 16px;
+            top: 80px;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: 5;
+            pointer-events: none;
         }
 
         #profile-modal #profile-main-actions {

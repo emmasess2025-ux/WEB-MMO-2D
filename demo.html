@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=43">
+    <link rel="stylesheet" href="css/demo_styles.css?v=45">
 </head>
 
 <body>
@@ -708,6 +708,10 @@
                 <img src="items/icons/x.png" class="pixel-icon" style="width: 20px; height: 20px;"
                     alt="Cerrar"></button>
 
+            <!-- separates the header strip (head, name, badge, close) from
+                 the player info below -->
+            <div class="profile-divider"></div>
+
             <div
                 style="position: absolute; top: 20px; left: 25px; display: flex; flex-direction: row; align-items: flex-start; gap: 12px; z-index: 15; pointer-events: none;">
 
@@ -719,8 +723,8 @@
                 </div>
 
                 <div style="display: flex; flex-direction: row; align-items: center; gap: 10px; margin-top: 5px;">
-                    <canvas id="profile-head-canvas" width="32" height="32"
-                        style="width: 32px; height: 32px; flex-shrink: 0; image-rendering: pixelated;"></canvas>
+                    <canvas id="profile-head-canvas" width="48" height="48"
+                        style="width: 48px; height: 48px; flex-shrink: 0; image-rendering: pixelated;"></canvas>
                     <h2 id="profile-name-display"
                         style="margin: 0; color: #3498db; font-family: sans-serif; font-size: 20px; text-shadow: 1px 1px 4px rgba(0,0,0,0.8);">
                         Username</h2>
@@ -740,17 +744,17 @@
             </div>
 
             <div
-                style="width: 46%; padding: 25px; padding-top: 70px; display: flex; flex-direction: column; position: relative; box-sizing: border-box;">
+                style="width: 46%; padding: 25px; padding-top: 90px; display: flex; flex-direction: column; position: relative; box-sizing: border-box;">
 
                 <div
                     style="display: flex; flex-direction: column; gap: 8px; font-family: sans-serif; font-size: 13px; align-items: flex-start;">
                     <div
-                        style="background: rgba(0,0,0,0.3); padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); color: #aaa; display: flex; align-items: center; gap: 6px;">
+                        style="color: #aaa; display: flex; align-items: center; gap: 6px;">
                         Lv. 1 Noobie
                     </div>
 
                     <div
-                        style="background: rgba(0,0,0,0.3); padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); color: #f1c40f; font-weight: bold; display: flex; align-items: center; gap: 6px;">
+                        style="color: #f1c40f; font-weight: bold; display: flex; align-items: center; gap: 6px;">
                         <span id="profile-coins-display">0</span><img src="items/icons/aargon-green.png"
                             class="pixel-icon" style="width: 14px; height: 14px; vertical-align: -2px;" alt="">
                     </div>
