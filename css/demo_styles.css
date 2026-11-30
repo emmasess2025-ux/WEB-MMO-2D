@@ -2199,7 +2199,7 @@
             justify-content: flex-start;
             box-sizing: border-box;
             /* slots start level with the other two columns, under the divider */
-            padding-top: 86px;
+            padding-top: 146px;
         }
 
         /* avatar column: starts level with the info column, under the
@@ -2207,18 +2207,18 @@
         #profile-modal .profile-avatar-col {
             justify-content: flex-start !important;
             padding: 12px !important;
-            padding-top: 86px !important;
+            padding-top: 146px !important;
         }
 
         /* header/body divider: as thin as a CSS line gets.
            1px scaled to half a device-independent pixel; position:absolute so
-           the transform can't affect any layout. top 80 clears the header
-           block (12 top + 64 head = 76). */
+           the transform can't affect any layout. top 140 clears the header
+           block (8 top + 128 head = 136). */
         #profile-modal .profile-divider {
             position: absolute;
             left: 16px;
             right: 16px;
-            top: 80px;
+            top: 140px;
             height: 1px;
             transform: scaleY(0.5);
             transform-origin: top center;
