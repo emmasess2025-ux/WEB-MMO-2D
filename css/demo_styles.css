@@ -2199,26 +2199,30 @@
             justify-content: flex-start;
             box-sizing: border-box;
             /* slots start level with the other two columns, under the divider */
-            padding-top: 90px;
+            padding-top: 86px;
         }
 
         /* avatar column: starts level with the info column, under the
            divider, instead of being vertically centred */
         #profile-modal .profile-avatar-col {
             justify-content: flex-start !important;
-            padding-top: 90px !important;
-            padding-bottom: 20px !important;
+            padding: 12px !important;
+            padding-top: 86px !important;
         }
 
-        /* header/body divider: name + head + badge + close sit above it.
-           80px clears the header block (20px top + 5px margin + 48px head) */
+        /* header/body divider: as thin as a CSS line gets.
+           1px scaled to half a device-independent pixel; position:absolute so
+           the transform can't affect any layout. top 80 clears the header
+           block (12 top + 64 head = 76). */
         #profile-modal .profile-divider {
             position: absolute;
             left: 16px;
             right: 16px;
             top: 80px;
             height: 1px;
-            background: rgba(255, 255, 255, 0.1);
+            transform: scaleY(0.5);
+            transform-origin: top center;
+            background: rgba(255, 255, 255, 0.14);
             z-index: 5;
             pointer-events: none;
         }

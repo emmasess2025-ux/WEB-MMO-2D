@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=45">
+    <link rel="stylesheet" href="css/demo_styles.css?v=46">
 </head>
 
 <body>
@@ -713,7 +713,7 @@
             <div class="profile-divider"></div>
 
             <div
-                style="position: absolute; top: 20px; left: 25px; display: flex; flex-direction: row; align-items: flex-start; gap: 12px; z-index: 15; pointer-events: none;">
+                style="position: absolute; top: 12px; left: 22px; display: flex; flex-direction: row; align-items: flex-start; gap: 10px; z-index: 15; pointer-events: none;">
 
                 <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
                     <img id="profile-rank-badge" src=""
@@ -722,9 +722,9 @@
                         style="color: #f1c40f; font-size: 11px; font-weight: bold; font-family: sans-serif; text-shadow: 1px 1px 2px black; display: none;">1000</span>
                 </div>
 
-                <div style="display: flex; flex-direction: row; align-items: center; gap: 10px; margin-top: 5px;">
-                    <canvas id="profile-head-canvas" width="48" height="48"
-                        style="width: 48px; height: 48px; flex-shrink: 0; image-rendering: pixelated;"></canvas>
+                <div style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
+                    <canvas id="profile-head-canvas" width="64" height="64"
+                        style="width: 64px; height: 64px; flex-shrink: 0; image-rendering: pixelated;"></canvas>
                     <h2 id="profile-name-display"
                         style="margin: 0; color: #3498db; font-family: sans-serif; font-size: 20px; text-shadow: 1px 1px 4px rgba(0,0,0,0.8);">
                         Username</h2>
@@ -744,10 +744,10 @@
             </div>
 
             <div
-                style="width: 46%; padding: 25px; padding-top: 90px; display: flex; flex-direction: column; position: relative; box-sizing: border-box;">
+                style="width: 46%; padding: 18px; padding-top: 86px; display: flex; flex-direction: column; position: relative; box-sizing: border-box;">
 
                 <div
-                    style="display: flex; flex-direction: column; gap: 8px; font-family: sans-serif; font-size: 13px; align-items: flex-start;">
+                    style="display: flex; flex-direction: column; gap: 3px; font-family: sans-serif; font-size: 13px; align-items: flex-start;">
                     <div
                         style="color: #aaa; display: flex; align-items: center; gap: 6px;">
                         Lv. 1 Noobie
@@ -760,7 +760,7 @@
                     </div>
 
                     <div
-                        style="display: flex; flex-direction: column; gap: 4px; color: #eee; font-family: sans-serif; font-size: 12px; width: 100%; box-sizing: border-box; margin-top: 5px;">
+                        style="display: flex; flex-direction: column; gap: 2px; color: #eee; font-family: sans-serif; font-size: 12px; width: 100%; box-sizing: border-box;">
                         <div><span data-i18n="profile.kills">Kills:</span> <span id="profile-kills-display" style="color:#e74c3c; font-weight:bold;">0</span>
                         </div>
                         <div><span data-i18n="profile.losses">Losses:</span> <span id="profile-losses-display" style="color:#aaa; font-weight:bold;">0</span>
