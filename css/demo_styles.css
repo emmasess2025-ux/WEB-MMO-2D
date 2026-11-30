@@ -2053,16 +2053,17 @@
             /* --- centred panel instead of a top dropdown --- */
             top: 50% !important;
             left: 50% !important;
-            width: 340px;
+            width: 392px;
             max-width: 92vw;
             max-height: 84vh;
-            padding: 46px 18px 18px;
+            /* generous side padding so tiles never touch the frame */
+            padding: 46px 24px 24px;
             /* 46px top padding leaves room for the close button */
 
             /* --- 5-column grid: 5 / 5 / 4 for the current 14 apps --- */
             display: grid !important;
             grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: 16px 10px;
+            gap: 20px 18px;
             justify-items: center;
             align-items: start;
             overflow-x: hidden;
@@ -2112,13 +2113,23 @@
             transform: scale(0.94);
         }
 
-        /* labels sit inside 52px grid columns, so they must wrap instead
+        /* labels sit inside ~54px grid columns, so they must wrap instead
            of pushing the grid wider (e.g. "Aarg Studio", "Feedback") */
         #app-tray .app-icon span {
             max-width: 100%;
             text-align: center;
             overflow-wrap: anywhere;
             line-height: 1.15;
+        }
+
+        /* narrow phones: 18px gaps would squeeze the 50px tiles, so the
+           panel goes nearly full width and the gaps tighten instead */
+        @media (max-width: 430px) {
+            #app-tray {
+                width: 94vw;
+                padding: 42px 14px 16px;
+                gap: 16px 10px;
+            }
         }
 
 
