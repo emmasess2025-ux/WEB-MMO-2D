@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=41">
+    <link rel="stylesheet" href="css/demo_styles.css?v=42">
 </head>
 
 <body>
@@ -733,7 +733,7 @@
                 </div>
             </div>
             <div
-                style="width: 42%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; position: relative;">
+                style="width: 40%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; position: relative;">
                 <canvas id="profile-canvas" width="130" height="130" style="image-rendering: pixelated;"></canvas>
             </div>
 
@@ -764,19 +764,6 @@
                     </div>
                 </div>
 
-                <div id="profile-main-actions"
-                    style="display: none; width: 100%; max-width: 160px; gap: 6px; margin-top: 15px; z-index: 5;">
-                    <!-- both action buttons are hotbar-style slots; the label
-                         lives in title/aria-label so the icon can stay -->
-                    <button id="add-friend-btn" class="profile-slot" title="Add Friend"
-                        aria-label="Add Friend">
-                        <img src="items/icons/add_friend.png" alt="">
-                    </button>
-                    <button id="profile-message-btn" class="profile-slot" title="Message" aria-label="Message">
-                        <img src="items/icons/Message-Three-Dots.png" alt="Mensaje">
-                    </button>
-                </div>
-
                 <div id="profile-other-controls" style="display: none; flex: 1;"></div>
 
                 <span id="toggle-more-options-btn"
@@ -789,6 +776,20 @@
                     style="display: none; position: absolute; bottom: 25px; right: 25px; padding: 8px 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.5); color: white; font-weight: bold; cursor: pointer; transition: background 0.2s;"
                     data-i18n="profile.options">
                     Options</button>
+            </div>
+
+            <!-- third column: action slots, stacked, in their own lane -->
+            <div class="profile-actions-col">
+                <div id="profile-main-actions" style="display: none;">
+                    <!-- hotbar-style slots; the label lives in title/aria-label -->
+                    <button id="add-friend-btn" class="profile-slot" title="Add Friend"
+                        aria-label="Add Friend">
+                        <img src="items/icons/add_friend.png" alt="">
+                    </button>
+                    <button id="profile-message-btn" class="profile-slot" title="Message" aria-label="Message">
+                        <img src="items/icons/Message-Three-Dots.png" alt="Mensaje">
+                    </button>
+                </div>
             </div>
         </div>
     </div>
