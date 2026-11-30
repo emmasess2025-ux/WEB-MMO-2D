@@ -1,12 +1,10 @@
 /* =========================================================
-   🎛️ CONSOLE MENU — Phase 1 launcher (flag: ?ui=console)
-   One shell + a left rail of sections. Every row calls the same
-   code the old app tray / HUD buttons call, so nothing new can
-   break: this is a reorganised launcher, not a rewrite.
-
-   Uses the same nested-shell technique as the Squad Hub:
-   black outline 0-2px, bevel 2-4px, fill 4px+, all from one
-   staircase polygon so the corners stay closed.
+   🎛️ CONSOLE MENU — Phase 1 (flag: ?ui=console)
+   Layout: two nested pixel panels side by side.
+     left  → its own tall rectangle, scrolls vertically (nav)
+     right → content pane for the selected entry
+   All corners come from staircase polygons + nested fills, so the
+   black outline stays closed at every step.
    ========================================================= */
 
 #arg-console {
@@ -24,7 +22,7 @@
 
 #arg-console.is-open { display: flex; }
 
-/* ---------- shell ---------- */
+/* ---------------- outer shell ---------------- */
 .arg-panel {
     position: relative;
     isolation: isolate;
@@ -61,7 +59,7 @@
     clip-path: inherit;
 }
 
-/* ---------- header ---------- */
+/* ---------------- header ---------------- */
 .arg-head {
     height: 52px;
     flex-shrink: 0;
@@ -71,7 +69,6 @@
     padding: 0 16px;
     background: #232833;
     border-bottom: 2px solid #0E1116;
-    /* top corners follow the shell, bottom stays square */
     clip-path: polygon(0 12px,
             4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
             calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
@@ -81,7 +78,6 @@
 .arg-title {
     font-size: 22px;
     letter-spacing: 1px;
-    color: #E6ECF5;
     text-shadow: 0 2px 0 #0E1116;
 }
 
@@ -115,129 +111,196 @@
 .arg-close:hover { background: #4A3540; }
 .arg-close:active { transform: translate(1px, 1px); }
 
-/* ---------- body ---------- */
+/* ---------------- body: two inner panels ---------------- */
 .arg-body {
-    display: flex;
     flex: 1;
     min-height: 0;
+    display: flex;
+    gap: 10px;
+    padding: 8px;
 }
 
-.arg-rail {
-    width: 196px;
-    flex-shrink: 0;
-    padding: 8px;
+/* shared inner shell (8px staircase — one step count smaller than the frame) */
+.arg-box {
+    position: relative;
+    isolation: isolate;
+    background: #0E1116;
+    padding: 4px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    overflow-y: auto;
-    border-right: 2px solid #0E1116;
-    background: #2A303B;
+    min-height: 0;
+    clip-path: polygon(0 8px,
+            4px 8px, 4px 4px, 8px 4px, 8px 0,
+            calc(100% - 8px) 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% 8px,
+            100% calc(100% - 8px), 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, calc(100% - 8px) 100%,
+            8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
 }
 
-.arg-rail-item {
+.arg-box::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    z-index: -1;
+    background: #4E5768;
+    clip-path: inherit;
+}
+
+.arg-box::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    z-index: -1;
+    background: #2A303B;
+    clip-path: inherit;
+}
+
+/* ---------------- left: the tall scrolling list ---------------- */
+.arg-nav {
+    width: 244px;
+    flex-shrink: 0;
+}
+
+.arg-nav .arg-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 6px 4px 10px;
+}
+
+.arg-group {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 8px 9px;
+    gap: 7px;
+    padding: 9px 6px 4px;
+    font-size: 13px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: #7C8698;
+}
+
+.arg-group img {
+    width: 14px;
+    height: 14px;
+    image-rendering: pixelated;
+    opacity: 0.8;
+}
+
+.arg-item {
+    display: block;
+    width: 100%;
+    padding: 7px 9px;
     background: transparent;
     border: 0;
     color: #A9B4C6;
     font: inherit;
-    font-size: 18px;
+    font-size: 17px;
     text-align: left;
     cursor: pointer;
-    box-shadow: inset 0 0 0 0 transparent;
 }
 
-.arg-rail-item img {
-    width: 16px;
-    height: 16px;
-    image-rendering: pixelated;
-    opacity: 0.85;
-}
+.arg-item:hover { background: #333A48; color: #E6ECF5; }
 
-.arg-rail-item:hover { background: #333A48; color: #E6ECF5; }
-
-.arg-rail-item.is-active {
+.arg-item:focus {
+    outline: 0;
     background: #3E4655;
     color: #E6ECF5;
     box-shadow: inset 0 0 0 2px #0E1116;
 }
 
-.arg-pane {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
+.arg-item[disabled] {
+    color: #5C6474;
+    cursor: default;
+    background: transparent;
 }
 
-.arg-pane-head {
-    padding: 12px 18px 4px;
-    font-size: 15px;
-    color: #8D97A8;
-    letter-spacing: 0.5px;
+/* pixel scrollbar */
+.arg-scroll::-webkit-scrollbar { width: 10px; }
+.arg-scroll::-webkit-scrollbar-track { background: #1B2027; }
+.arg-scroll::-webkit-scrollbar-thumb {
+    background: #4E5768;
+    box-shadow: inset 0 0 0 1px #0E1116;
 }
+.arg-scroll { scrollbar-width: thin; scrollbar-color: #4E5768 #1B2027; }
 
-.arg-rows {
+/* ---------------- right: content pane ---------------- */
+.arg-content { flex: 1; min-width: 0; }
+
+.arg-detail {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px 14px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    padding: 18px 20px 20px;
 }
 
-.arg-row {
-    display: block;
-    width: 100%;
-    padding: 9px 12px;
-    background: #353C49;
-    border: 0;
+.arg-detail-kicker {
+    font-size: 13px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: #7C8698;
+}
+
+.arg-detail-title {
+    margin-top: 4px;
+    font-size: 27px;
+    line-height: 1.1;
     color: #E6ECF5;
+    text-shadow: 0 2px 0 #0E1116;
+}
+
+.arg-detail-sub {
+    margin-top: 6px;
+    font-size: 16px;
+    color: #A9B4C6;
+    line-height: 1.35;
+}
+
+.arg-note {
+    margin-top: 16px;
+    padding: 8px 10px;
+    font-size: 14px;
+    color: #8D97A8;
+    background: #2A303B;
+    box-shadow: inset 0 0 0 2px #0E1116;
+}
+
+.arg-open {
+    margin-top: 20px;
+    padding: 9px 20px;
+    background: #353C49;
+    color: #E6ECF5;
+    border: 0;
     font: inherit;
-    font-size: 19px;
-    text-align: left;
+    font-size: 20px;
     cursor: pointer;
     box-shadow: inset 0 0 0 2px #0E1116;
 }
 
-.arg-row small {
-    display: block;
-    font-size: 13px;
-    color: #97A2B4;
-    letter-spacing: 0.3px;
-}
+.arg-open:hover { background: #3E4655; }
 
-.arg-row:hover { background: #3E4655; }
-
-.arg-row:active {
+.arg-open:active {
     background: #2E3440;
     transform: translate(1px, 1px);
 }
 
-.arg-row[disabled] {
-    cursor: default;
+.arg-open[disabled] {
     background: #2C313B;
-    color: #6C7585;
+    color: #5C6474;
+    cursor: default;
 }
-
-.arg-row[disabled] small { color: #5C6474; }
-.arg-row[disabled]:hover { background: #2C313B; }
 
 .arg-foot {
     flex-shrink: 0;
-    padding: 6px 16px 8px;
+    padding: 4px 16px 8px;
     font-size: 13px;
     color: #7C8698;
     letter-spacing: 0.4px;
-    border-top: 2px solid #0E1116;
 }
 
 .arg-toast {
     position: absolute;
     left: 50%;
-    bottom: 54px;
+    bottom: 52px;
     transform: translateX(-50%);
     padding: 6px 14px;
     background: #0E1116;
@@ -251,35 +314,19 @@
 
 .arg-toast.is-on { opacity: 1; }
 
-/* ---------- mobile: rail becomes a tab strip ---------- */
+/* ---------------- mobile: keep the list on the left, just narrower ---------------- */
 @media (max-width: 720px), (max-height: 560px) {
-    .arg-panel {
-        width: 96vw;
-        height: 90vh;
-    }
-
-    .arg-body { flex-direction: column; }
-
-    .arg-rail {
-        width: auto;
-        flex-direction: row;
-        gap: 2px;
-        border-right: 0;
-        border-bottom: 2px solid #0E1116;
-        overflow-x: auto;
-        overflow-y: hidden;
-        padding: 6px;
-    }
-
-    .arg-rail-item {
-        flex: 0 0 auto;
-        font-size: 15px;
-        padding: 6px 8px;
-    }
-
-    .arg-rail-item img { width: 14px; height: 14px; }
-
+    .arg-panel { width: 96vw; height: 92vh; }
+    .arg-head { height: 44px; padding: 0 10px; }
     .arg-title { font-size: 18px; }
-    .arg-chip { font-size: 13px; }
-    .arg-row { font-size: 17px; }
+    .arg-chip { font-size: 13px; padding: 3px 7px; }
+    .arg-body { gap: 6px; padding: 6px; }
+    .arg-nav { width: 42%; }
+    .arg-item { font-size: 15px; padding: 6px 7px; }
+    .arg-group { font-size: 11px; padding: 7px 4px 3px; }
+    .arg-group img { width: 12px; height: 12px; }
+    .arg-detail { padding: 12px 12px 14px; }
+    .arg-detail-title { font-size: 21px; }
+    .arg-detail-sub { font-size: 14px; }
+    .arg-open { font-size: 17px; padding: 8px 14px; }
 }

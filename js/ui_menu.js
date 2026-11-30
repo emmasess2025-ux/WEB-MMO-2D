@@ -2,15 +2,13 @@
    🎛️ ArgConsole — Phase 1 of the consolidated menu
    Flag-gated:  ?ui=console   (or localStorage argui = "console")
 
-   Scope of Phase 1, deliberately narrow:
-   - one shell, one rail of sections, one list of actions
-   - every action calls the SAME function / element the old app tray
-     or HUD already uses, so no gameplay wiring changes
-   - the old #app-tray is hidden but untouched, so removing the flag
-     restores the previous UI exactly
+   Layout: the scrolling navigation lives in its OWN tall rectangle on
+   the left of the panel; the right side is a content pane that shows
+   the selected entry (and will host real section content in Phase 2).
 
-   Phase 2 is moving each modal's *content* into the pane. Nothing
-   here assumes that has happened.
+   Phase 1 stays a launcher: every row calls the same function or
+   element the old app tray / HUD already uses. Drop the flag and the
+   previous UI returns untouched.
    ========================================================= */
 
 (function () {
@@ -20,7 +18,6 @@
     var ENABLED = params.get('ui') === 'console' ||
         window.localStorage.getItem('argui') === 'console';
 
-    // Public handle even when disabled, so other code can feature-detect.
     window.ArgConsole = {
         enabled: ENABLED,
         open: openConsole,
@@ -32,24 +29,21 @@
     if (!ENABLED) return;
 
     /* ---------------- registry ---------------- */
-    // click: selector of the element that already opens this surface
-    // call:  global function to call instead (for surfaces with no button)
     var SECTIONS = [
         {
             id: 'personaje', label: 'Personaje', icon: 'Person.png',
-            hint: 'Carta de jugador, mochila y ropa.',
             items: [
                 {
-                    label: 'Perfil', sub: 'Tu carta de jugador',
+                    label: 'Perfil', sub: 'Tu carta de jugador: nivel, rango y estadísticas.',
                     call: function () {
                         if (typeof window.openProfile === 'function' && window.player) {
                             window.openProfile('self', window.player.username);
                         }
                     }
                 },
-                { label: 'Inventario', sub: 'Mochila y objetos', click: '#app-inventory' },
+                { label: 'Inventario', sub: 'Mochila, objetos y espacio disponible.', click: '#app-inventory' },
                 {
-                    label: 'Armario', sub: 'Ropa y accesorios',
+                    label: 'Armario', sub: 'Ropa, accesorios y aspecto del personaje.',
                     call: function () {
                         if (typeof window.openWardrobe === 'function') window.openWardrobe();
                     }
@@ -58,63 +52,57 @@
         },
         {
             id: 'squad', label: 'Squad', icon: 'squads.png',
-            hint: 'Clanes, miembros y guerra territorial.',
             items: [
-                { label: 'Centro de clanes', sub: 'Miembros, roles y Turf Wars', click: '#open-squads-btn' },
-                { label: 'Ranking territorial', sub: 'Tabla de dominio y bases', click: '#btn-squad-leaderboard' }
+                { label: 'Centro de clanes', sub: 'Miembros, roles y guerra territorial.', click: '#open-squads-btn' },
+                { label: 'Ranking territorial', sub: 'Tabla de dominio y bases en vivo.', click: '#btn-squad-leaderboard' }
             ]
         },
         {
             id: 'misiones', label: 'Misiones', icon: 'achievemements.png',
-            hint: 'Lo que hay que hacer hoy.',
             items: [
-                { label: 'Tareas y logros', sub: 'Diarias, semanales, recompensas', click: '#tasks-btn' },
-                { label: 'Pase de batalla', sub: 'Progreso de temporada', click: '#app-battlepass' }
+                { label: 'Tareas y logros', sub: 'Diarias, semanales y sus recompensas.', click: '#tasks-btn' },
+                { label: 'Pase de batalla', sub: 'Progreso de la temporada actual.', click: '#app-battlepass' }
             ]
         },
         {
             id: 'tienda', label: 'Tienda', icon: 'argem.png',
-            hint: 'Compra, vende y canjea.',
             items: [
                 {
-                    label: 'Joyería', sub: 'Argem y gemas',
+                    label: 'Joyería', sub: 'Argem, gemas y canjes.',
                     call: function () { if (typeof window.openJewelerModal === 'function') window.openJewelerModal(); }
                 },
                 {
-                    label: 'Desguace', sub: 'Chatarra y metales',
+                    label: 'Desguace', sub: 'Chatarra, metales y reciclaje.',
                     call: function () { if (typeof window.openJunkyardModal === 'function') window.openJunkyardModal(); }
                 },
-                { label: 'Argems', sub: 'Moneda premium', click: '#app-argems' },
-                { label: 'Tienda de objetos', sub: 'Se conecta en la fase 2', disabled: true }
+                { label: 'Argems', sub: 'Moneda premium de la cuenta.', click: '#app-argems' },
+                { label: 'Tienda de objetos', sub: 'Se conecta en la fase 2.', disabled: true }
             ]
         },
         {
             id: 'social', label: 'Social', icon: 'friends.png',
-            hint: 'Gente, mensajes y novedades.',
             items: [
-                { label: 'Amigos', sub: 'Lista y solicitudes', click: '#app-friends' },
-                { label: 'Novedades', sub: 'Notas de parche', click: '#app-updates' },
-                { label: 'Comentarios', sub: 'Enviar feedback', click: '#app-feedback' }
+                { label: 'Amigos', sub: 'Lista de amigos y solicitudes.', click: '#app-friends' },
+                { label: 'Novedades', sub: 'Notas de parche y anuncios.', click: '#app-updates' },
+                { label: 'Comentarios', sub: 'Enviar feedback al equipo.', click: '#app-feedback' }
             ]
         },
         {
             id: 'mapa', label: 'Mapa', icon: 'Location.png',
-            hint: 'Dónde estás y qué falta por descubrir.',
             items: [
-                { label: 'Mapa del mundo', sub: 'Abrir mapa', click: '#map-toggle' },
+                { label: 'Mapa del mundo', sub: 'Abrir el mapa y recentrar la cámara.', click: '#map-toggle' },
                 {
-                    label: 'Descubrimientos', sub: 'Lugares encontrados',
+                    label: 'Descubrimientos', sub: 'Lugares que ya has encontrado.',
                     call: function () { if (typeof window.openDiscoveryModal === 'function') window.openDiscoveryModal(); }
                 }
             ]
         },
         {
             id: 'ajustes', label: 'Ajustes', icon: 'settings.png',
-            hint: 'Cuenta, opciones y soporte.',
             items: [
-                { label: 'Cuenta', sub: 'Iniciar o cerrar sesión', click: '#app-auth' },
+                { label: 'Cuenta', sub: 'Iniciar sesión o cerrar sesión.', click: '#app-auth' },
                 {
-                    label: 'Opciones', sub: 'Gráficos, sonido, idioma',
+                    label: 'Opciones', sub: 'Gráficos, sonido y idioma.',
                     call: function () {
                         // the options button lives inside the profile modal
                         if (typeof window.openProfile === 'function' && window.player) {
@@ -126,26 +114,27 @@
                         }, 350);
                     }
                 },
-                { label: 'Casa', sub: 'Tu hogar y objetos colocados', click: '#app-house' }
+                { label: 'Casa', sub: 'Tu hogar y objetos colocados.', click: '#app-house' }
             ]
         },
         {
             id: 'staff', label: 'Staff', icon: 'admin.png',
-            hint: 'Herramientas de administración y scripting.',
+            hint: 'Herramientas de administración.',
             gate: function () { return isAppVisible('app-god-panel'); },
             items: [
-                { label: 'Panel Dios', sub: 'Comandos de administrador', click: '#app-god-panel' },
-                { label: 'Modo edición', sub: 'Editor de mapas', click: '#app-edit-mode' },
-                { label: 'Skeleton', sub: 'Editor de animaciones', click: '#app-skel' },
-                { label: 'AargScript', sub: 'Scripting del servidor', click: '#app-aargscript' }
+                { label: 'Panel Dios', sub: 'Comandos de administrador.', click: '#app-god-panel' },
+                { label: 'Modo edición', sub: 'Editor de mapas en vivo.', click: '#app-edit-mode' },
+                { label: 'Skeleton', sub: 'Editor de animaciones.', click: '#app-skel' },
+                { label: 'AargScript', sub: 'Scripting del servidor.', click: '#app-aargscript' }
             ]
         }
     ];
 
     /* ---------------- state ---------------- */
-    var root = null, railEl = null, rowsEl = null, headEl = null,
-        chipEl = null, toastEl = null, closeEl = null;
-    var currentSection = 0;
+    var root = null;
+    var navScroll = null, detailEl = null, chipEl = null, toastEl = null;
+    var flat = [];              // [{ section, item }]
+    var currentIndex = 0;
 
     /* ---------------- helpers ---------------- */
     function isAppVisible(id) {
@@ -155,7 +144,7 @@
         return cs.display !== 'none' && cs.visibility !== 'hidden';
     }
 
-    function sectionsNow() {
+    function visibleSections() {
         return SECTIONS.filter(function (s) {
             return typeof s.gate !== 'function' || s.gate();
         });
@@ -181,7 +170,7 @@
         var link = document.createElement('link');
         link.id = 'arg-console-css';
         link.rel = 'stylesheet';
-        link.href = 'css/ui_menu.css?v=1';
+        link.href = 'css/ui_menu.css?v=2';
         document.head.appendChild(link);
     }
 
@@ -190,7 +179,7 @@
 
         ensureStyles();
 
-        // the old tray stays in the DOM but never shows in console mode
+        // the legacy tray stays in the DOM, just never shown in console mode
         var st = document.createElement('style');
         st.id = 'arg-console-tray-off';
         st.textContent = '#app-tray{display:none !important;}';
@@ -211,10 +200,11 @@
             '    </div>' +
             '  </div>' +
             '  <div class="arg-body">' +
-            '    <nav class="arg-rail" id="arg-rail"></nav>' +
-            '    <section class="arg-pane">' +
-            '      <div class="arg-pane-head" id="arg-pane-head"></div>' +
-            '      <div class="arg-rows" id="arg-rows"></div>' +
+            '    <nav class="arg-box arg-nav">' +
+            '      <div class="arg-scroll" id="arg-nav-scroll"></div>' +
+            '    </nav>' +
+            '    <section class="arg-box arg-content">' +
+            '      <div class="arg-detail" id="arg-detail"></div>' +
             '    </section>' +
             '  </div>' +
             '  <div class="arg-foot">&#8593;&#8595; mover &middot; ENTER abrir &middot; ESC cerrar</div>' +
@@ -223,63 +213,89 @@
 
         document.body.appendChild(root);
 
-        railEl = root.querySelector('#arg-rail');
-        rowsEl = root.querySelector('#arg-rows');
-        headEl = root.querySelector('#arg-pane-head');
+        navScroll = root.querySelector('#arg-nav-scroll');
+        detailEl = root.querySelector('#arg-detail');
         chipEl = root.querySelector('#arg-chip');
         toastEl = root.querySelector('#arg-toast');
-        closeEl = root.querySelector('#arg-close');
 
-        closeEl.addEventListener('click', closeConsole);
+        root.querySelector('#arg-close').addEventListener('click', closeConsole);
         root.addEventListener('mousedown', function (e) {
-            if (e.target === root) closeConsole();   // click the backdrop
+            if (e.target === root) closeConsole();   // backdrop
         });
 
-        renderRail();
-        renderPane();
+        renderNav();
+        selectIndex(0);
     }
 
-    /* ---------------- render ---------------- */
-    function renderRail() {
-        var list = sectionsNow();
-        if (currentSection >= list.length) currentSection = 0;
+    /* ---------------- render: left list ---------------- */
+    function renderNav() {
+        flat = [];
+        navScroll.innerHTML = '';
 
-        railEl.innerHTML = '';
-        list.forEach(function (s, i) {
-            var b = document.createElement('button');
-            b.className = 'arg-rail-item' + (i === currentSection ? ' is-active' : '');
-            b.type = 'button';
-            b.innerHTML = '<img src="items/icons/' + s.icon + '" alt="">' +
-                '<span>' + s.label + '</span>';
-            b.addEventListener('click', function () {
-                currentSection = i;
-                renderRail();
-                renderPane();
+        visibleSections().forEach(function (section) {
+            var head = document.createElement('div');
+            head.className = 'arg-group';
+            head.innerHTML = '<img src="items/icons/' + section.icon + '" alt="">' +
+                '<span>' + section.label + '</span>';
+            navScroll.appendChild(head);
+
+            section.items.forEach(function (item) {
+                var idx = flat.length;
+                flat.push({ section: section, item: item });
+
+                var b = document.createElement('button');
+                b.className = 'arg-item';
+                b.type = 'button';
+                b.textContent = item.label;
+                if (item.disabled) b.setAttribute('disabled', '');
+
+                b.addEventListener('focus', function () { selectIndex(idx, false); });
+                b.addEventListener('mouseenter', function () { selectIndex(idx, false); });
+                if (!item.disabled) {
+                    b.addEventListener('click', function () {
+                        selectIndex(idx, false);
+                        openCurrent();
+                    });
+                }
+                navScroll.appendChild(b);
             });
-            railEl.appendChild(b);
         });
     }
 
-    function renderPane() {
-        var s = sectionsNow()[currentSection];
-        if (!s) return;
+    /* ---------------- render: right pane ---------------- */
+    function selectIndex(idx, focusRow) {
+        if (!flat.length) return;
+        if (idx < 0) idx = 0;
+        if (idx >= flat.length) idx = flat.length - 1;
 
-        headEl.textContent = s.hint || '';
-        rowsEl.innerHTML = '';
+        currentIndex = idx;
+        var entry = flat[idx];
 
-        s.items.forEach(function (item) {
-            var b = document.createElement('button');
-            b.className = 'arg-row';
-            b.type = 'button';
-            if (item.disabled) b.setAttribute('disabled', '');
-            b.innerHTML = item.label +
-                (item.sub ? '<small>' + item.sub + '</small>' : '');
+        var rows = navScroll.querySelectorAll('.arg-item');
+        if (focusRow && rows[idx]) rows[idx].focus();
 
-            if (!item.disabled) {
-                b.addEventListener('click', function () { activate(item); });
-            }
-            rowsEl.appendChild(b);
-        });
+        var html =
+            '<div class="arg-detail-kicker">' + entry.section.label + '</div>' +
+            '<div class="arg-detail-title">' + entry.item.label + '</div>' +
+            (entry.item.sub ? '<div class="arg-detail-sub">' + entry.item.sub + '</div>' : '');
+
+        if (entry.item.disabled) {
+            html += '<div class="arg-note">Todavía no está conectado. Entra en la fase 2 ' +
+                'cuando el contenido de esta sección se mueva dentro de la consola.</div>';
+        } else {
+            html += '<button class="arg-open" id="arg-open">Abrir</button>';
+        }
+
+        detailEl.innerHTML = html;
+
+        var openBtn = detailEl.querySelector('#arg-open');
+        if (openBtn) openBtn.addEventListener('click', openCurrent);
+    }
+
+    function openCurrent() {
+        var entry = flat[currentIndex];
+        if (!entry || entry.item.disabled) return;
+        activate(entry.item);
     }
 
     /* ---------------- activation ---------------- */
@@ -298,7 +314,6 @@
 
         closeConsole();
 
-        // let the overlay finish closing before the target modal opens
         window.setTimeout(function () {
             try {
                 if (typeof item.call === 'function') item.call();
@@ -315,18 +330,18 @@
         build();
         refreshChip();
 
-        // make sure the legacy tray is shut
         var tray = document.getElementById('app-tray');
         if (tray) tray.classList.remove('open');
 
         root.classList.add('is-open');
-        var first = rowsEl.querySelector('.arg-row:not([disabled])');
-        if (first) first.focus();
+
+        var rows = navScroll.querySelectorAll('.arg-item:not([disabled])');
+        if (rows[currentIndex]) rows[currentIndex].focus();
+        else if (rows[0]) rows[0].focus();
     }
 
     function closeConsole() {
-        if (!root) return;
-        root.classList.remove('is-open');
+        if (root) root.classList.remove('is-open');
     }
 
     function toggleConsole() {
@@ -338,33 +353,36 @@
         if (!chipEl) return;
         var p = window.player || {};
         var name = p.username || 'Invitado';
-        var lvl = (p.level !== undefined && p.level !== null) ? ' &middot; Nv <b>' + p.level + '</b>' : '';
+        var lvl = (p.level !== undefined && p.level !== null)
+            ? ' &middot; Nv <b>' + p.level + '</b>' : '';
         chipEl.innerHTML = '<b>' + name + '</b>' + lvl;
     }
 
-    /* ---------------- input ---------------- */
-    function rowsFocusable() {
-        return Array.prototype.slice.call(rowsEl.querySelectorAll('.arg-row:not([disabled])'));
-    }
-
+    /* ---------------- keyboard ---------------- */
     function moveFocus(delta) {
-        var rows = rowsFocusable();
+        var rows = navScroll.querySelectorAll('.arg-item:not([disabled])');
         if (!rows.length) return;
-        var i = rows.indexOf(document.activeElement);
-        var next = (i === -1) ? (delta > 0 ? 0 : rows.length - 1) : (i + delta);
+
+        var active = document.activeElement;
+        var pos = -1;
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i] === active) { pos = i; break; }
+        }
+        if (pos === -1) {
+            // nothing focused yet: land on the nearest enabled row
+            var all = Array.prototype.slice.call(navScroll.querySelectorAll('.arg-item'));
+            var want = all.indexOf(active) + delta;
+            if (want < 0) want = 0;
+            if (want >= all.length) want = all.length - 1;
+            var target = all[want];
+            if (target && !target.hasAttribute('disabled')) target.focus();
+            return;
+        }
+
+        var next = pos + delta;
         if (next < 0) next = 0;
         if (next >= rows.length) next = rows.length - 1;
         rows[next].focus();
-    }
-
-    function switchSection(delta) {
-        var list = sectionsNow();
-        if (!list.length) return;
-        currentSection = (currentSection + delta + list.length) % list.length;
-        renderRail();
-        renderPane();
-        var first = rowsFocusable()[0];
-        if (first) first.focus();
     }
 
     function onKeyDown(e) {
@@ -383,18 +401,8 @@
                 moveFocus(-1);
                 e.preventDefault();
                 break;
-            case 'ArrowRight':
-                switchSection(1);
-                e.preventDefault();
-                break;
-            case 'ArrowLeft':
-                switchSection(-1);
-                e.preventDefault();
-                break;
             case 'Enter':
-                if (document.activeElement && document.activeElement.classList.contains('arg-row')) {
-                    document.activeElement.click();
-                }
+                openCurrent();
                 e.preventDefault();
                 break;
             default:
@@ -410,27 +418,15 @@
     }, true);
 
     window.addEventListener('keyup', function (e) {
-        if (!isOpen()) return;
-        e.stopPropagation();
+        if (isOpen()) e.stopPropagation();
     }, true);
 
     /* ---------------- hooks ---------------- */
-    // Registered after ui_island.js, so the legacy toggle has already run
-    // by the time this fires: we just make sure the tray ends up closed.
+    // Registered after ui_island.js, so the legacy toggle already ran:
+    // we just make sure it ends up closed and the console takes over.
     window.addEventListener('DOMContentLoaded', function () {
         var btn = document.getElementById('menu-toggle');
         if (!btn) return;
-        btn.addEventListener('click', function () {
-            openConsole();
-        });
+        btn.addEventListener('click', openConsole);
     });
-
-    // Allow ?ui=console &ui=... style toggling from the console API too
-    window.ArgConsole = {
-        enabled: true,
-        open: openConsole,
-        close: closeConsole,
-        toggle: toggleConsole,
-        isOpen: isOpen
-    };
 })();
