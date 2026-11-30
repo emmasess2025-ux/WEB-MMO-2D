@@ -137,6 +137,23 @@ const closeOptionsModal = document.getElementById('close-options-modal');
 const editNameInput = document.getElementById('edit-name-input');
 const saveNameBtn = document.getElementById('save-name-btn');
 
+// own-profile slot lane: both slots reuse the existing actions, so nothing
+// about opening the bag or the options modal changes
+const profileSelfOptionsBtn = document.getElementById('profile-self-options-btn');
+const profileSelfBagBtn = document.getElementById('profile-self-bag-btn');
+if (profileSelfOptionsBtn) {
+    profileSelfOptionsBtn.addEventListener('click', () => {
+        const b = document.getElementById('profile-options-btn');
+        if (b) b.click();
+    });
+}
+if (profileSelfBagBtn) {
+    profileSelfBagBtn.addEventListener('click', () => {
+        const b = document.getElementById('app-inventory');
+        if (b) b.click();
+    });
+}
+
 let isProfileOpen = false;
 let profileTargetId = null;
 let profileAnimFrame = 0;
@@ -314,17 +331,22 @@ function renderProfileUI(targetPlayer, targetId) {
 
     // Action buttons
     const mainActionsDiv = document.getElementById('profile-main-actions');
+    const selfActionsDiv = document.getElementById('profile-self-actions');
     const moreOptionsBtn = document.getElementById('toggle-more-options-btn');
     const moreOptionsModal = document.getElementById('more-options-modal');
     const backFromMoreOptions = document.getElementById('back-from-more-options');
     const inviteSquadBtn = document.getElementById('invite-squad-btn');
 
     if (targetId === 'self') {
-        if (typeof profileOptionsBtn !== 'undefined' && profileOptionsBtn) profileOptionsBtn.style.display = 'block';
+        // the old text button stays in the DOM as the click target for the
+        // Options slot, but is no longer rendered
+        if (typeof profileOptionsBtn !== 'undefined' && profileOptionsBtn) profileOptionsBtn.style.display = 'none';
         if (mainActionsDiv) mainActionsDiv.style.display = 'none';
+        if (selfActionsDiv) selfActionsDiv.style.display = 'flex';
         if (moreOptionsBtn) moreOptionsBtn.style.display = 'none';
     } else {
         if (typeof profileOptionsBtn !== 'undefined' && profileOptionsBtn) profileOptionsBtn.style.display = 'none';
+        if (selfActionsDiv) selfActionsDiv.style.display = 'none';
         if (mainActionsDiv) mainActionsDiv.style.display = 'flex';
         if (moreOptionsBtn) moreOptionsBtn.style.display = 'block';
         // add-friend-btn is shown by mainActionsDiv; its own display comes

@@ -2210,11 +2210,25 @@
             padding-top: var(--profile-body-top) !important;
         }
 
-        /* everything below the header keys off the head badge's real height
-           (set by JS from the cropped sprite size), so no dead space */
+        /* everything below the header keys off the header strip's real height
+           (set by JS from the measured block), so no dead space */
         #profile-modal .profile-card {
+            --profile-header-top: 14px;
             --profile-header-h: 56px;
-            --profile-body-top: calc(8px + var(--profile-header-h) + 10px);
+            --profile-body-top: calc(var(--profile-header-top) + var(--profile-header-h) + 10px);
+        }
+
+        /* close X rides the vertical centre of the header strip */
+        #profile-modal #close-profile {
+            top: calc(var(--profile-header-top) + (var(--profile-header-h) - 20px) / 2) !important;
+        }
+
+        /* own-profile lane: same slots, stacked like the friend/chat pair */
+        #profile-modal #profile-self-actions {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
         }
 
         #profile-modal .profile-info-col {
@@ -2228,7 +2242,7 @@
             position: absolute;
             left: 16px;
             right: 16px;
-            top: calc(8px + var(--profile-header-h) + 4px);
+            top: calc(var(--profile-header-top) + var(--profile-header-h) + 4px);
             height: 1px;
             transform: scaleY(0.5);
             transform-origin: top center;

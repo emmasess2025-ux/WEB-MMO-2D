@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=49">
+    <link rel="stylesheet" href="css/demo_styles.css?v=50">
 </head>
 
 <body>
@@ -713,7 +713,7 @@
             <div class="profile-divider"></div>
 
             <div
-                class="profile-header" style="position: absolute; top: 8px; left: 16px; display: flex; flex-direction: row; align-items: flex-start; gap: 8px; z-index: 15; pointer-events: none;">
+                class="profile-header" style="position: absolute; top: 14px; left: 16px; display: flex; flex-direction: row; align-items: center; gap: 8px; z-index: 15; pointer-events: none;">
 
                 <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
                     <img id="profile-rank-badge" src=""
@@ -797,6 +797,16 @@
                     </button>
                     <button id="profile-message-btn" class="profile-slot" title="Message" aria-label="Message">
                         <img src="items/icons/Message-Three-Dots.png" alt="Mensaje">
+                    </button>
+                </div>
+
+                <!-- own profile: same slot lane, different actions -->
+                <div id="profile-self-actions" style="display: none;">
+                    <button id="profile-self-options-btn" class="profile-slot" title="Options" aria-label="Options">
+                        <img src="items/icons/settings.png" alt="">
+                    </button>
+                    <button id="profile-self-bag-btn" class="profile-slot" title="Bag" aria-label="Bag">
+                        <img src="items/icons/Bag.png" alt="">
                     </button>
                 </div>
             </div>
@@ -3717,7 +3727,7 @@
     <script src="js/minigames/soccer.js?v=31"></script>
     <script src="js/ui_modals.js?v=31"></script>
     <script src="js/ui_settings.js?v=32"></script>
-    <script src="js/ui_phone.js?v=37"></script>
+    <script src="js/ui_phone.js?v=38"></script>
     <script src="js/ui_battlepass.js?v=31"></script>
     <script src="js/ui_tasks.js?v=31"></script>
     <script src="js/ui_chat.js?v=31"></script>
