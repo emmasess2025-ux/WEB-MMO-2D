@@ -2081,6 +2081,36 @@
             text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
         }
 
+        /* =========================================================
+           🎒 HUD hotbar — same material as the app tray / modals
+           The panel + slots carry the shell attributes inline; these rules
+           add the hover/press states CSS can't express inline, and skip
+           the equipped slot so its gold hairline survives.
+           ========================================================= */
+        #hud-hotbar .hud-slot {
+            transition: background .18s ease, border-color .18s ease, transform .18s cubic-bezier(.4, 0, .2, 1), box-shadow .18s ease;
+        }
+
+        #hud-hotbar .hud-slot:not(.is-active):hover {
+            background: rgba(255, 255, 255, 0.09) !important;
+            border-color: rgba(255, 255, 255, 0.30) !important;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+        }
+
+        #hud-hotbar .hud-slot:not(.is-active):active {
+            background: rgba(255, 255, 255, 0.13) !important;
+            border-color: rgba(255, 255, 255, 0.35) !important;
+            transform: scale(0.97);
+            box-shadow: none;
+        }
+
+        #hud-hotbar .hud-slot.is-active:hover {
+            border-color: rgba(241, 196, 15, 1) !important;
+            background: rgba(241, 196, 15, 0.14) !important;
+        }
+
+
 
 
 
