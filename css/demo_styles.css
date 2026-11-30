@@ -2074,6 +2074,32 @@
             filter: none;
         }
 
+        /* =========================================================
+           🖼️ App tray icons — art is authored at 32×32
+           Tile is 50×50, so a 1:1 (32px) render leaves 9px of breathing
+           room per side and keeps every source pixel square.
+           Rendering 32px art at the global 25px would scale by 0.78 and
+           produce uneven pixel widths no matter what image-rendering says.
+           ========================================================= */
+        #app-tray .app-bg img,
+        #app-tray .app-bg svg {
+            width: 32px !important;
+            height: 32px !important;
+            object-fit: contain;
+            image-rendering: pixelated;
+            /* the global .pixel-icon drop-shadow softens 32px pixels */
+            filter: none;
+        }
+
+        #app-tray .app-bg > span {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            font-size: 24px;
+        }
+
+
 
 
 
