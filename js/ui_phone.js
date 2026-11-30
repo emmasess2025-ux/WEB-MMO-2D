@@ -149,6 +149,12 @@ if (profileSelfOptionsBtn) {
 }
 if (profileSelfBagBtn) {
     profileSelfBagBtn.addEventListener('click', () => {
+        // the bag renders underneath the profile modal, so close the profile
+        // first - same effect as the X, minus the source-modal restore
+        if (typeof profileModal !== 'undefined' && profileModal) {
+            profileModal.style.display = 'none';
+        }
+        isProfileOpen = false;
         const b = document.getElementById('app-inventory');
         if (b) b.click();
     });
@@ -801,10 +807,12 @@ function drawProfileAnimation() {
             );
 
             // publish the header strip's real height so the divider and the
-            // three body columns sit right underneath it. The rank badge can
-            // be taller than the head, so measure the block, not the canvas.
+            // three body columns sit right underneath it. Clamped to a 56px
+            // floor so the action slots land at the same height whether or
+            // not the rank badge is present (own profile has no rank badge).
             if (profileCardEl) {
-                const headerH = (profileHeaderEl && profileHeaderEl.offsetHeight) || ch;
+                const measured = (profileHeaderEl && profileHeaderEl.offsetHeight) || ch;
+                const headerH = Math.max(56, measured);
                 const px = headerH + 'px';
                 if (profileCardEl.style.getPropertyValue('--profile-header-h') !== px) {
                     profileCardEl.style.setProperty('--profile-header-h', px);
