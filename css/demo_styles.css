@@ -2032,82 +2032,46 @@
         .boba-tip-flash { animation: bobaTipFlash 0.55s ease; }
 
         /* =========================================================
-           🧩 App tray — matched to the modal shell
-           Same material as .squad-standard-frame: dark glass panel,
-           1px hairline, 20px radius, deep shadow. The app tiles are
-           quiet dark buttons (no gradients), same as the hub cards.
+           🧩 App tray — takes the HUD hotbar's design
+           Panel: rgba(30,30,30,.6) + blur(15px), 1px hairline,
+                  10px padding, -5px 5px 25px shadow.
+           Tiles: rgb(0 0 0 / 33%), 1px hairline .2, 10px radius.
+           Rainbow gradient tiles and the hue-rotate hack were removed
+           from the markup itself, so no tile can inherit one again.
            ========================================================= */
         #app-tray {
-            background: rgba(22, 22, 28, 0.96) !important;
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
+            /* copied from the HUD hotbar: rgba(30,30,30,.6) + blur(15px),
+               1px hairline, 10px padding, -5px 5px 25px shadow */
+            background: rgba(30, 30, 30, 0.6) !important;
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
             border: 1px solid rgba(255, 255, 255, 0.15);
             border-radius: 20px;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75), 0 0 1px rgba(255, 255, 255, 0.2);
-            padding: 14px 16px 10px;
+            box-shadow: -5px 5px 25px rgba(0, 0, 0, 0.5);
+            padding: 10px;
             font-family: 'Outfit', system-ui, sans-serif;
         }
 
         #app-tray .app-bg {
-            /* dark button, mirrors .squad-hub-card */
-            background: rgba(255, 255, 255, 0.05) !important;
-            border: 1px solid rgba(255, 255, 255, 0.10);
-            border-radius: 14px;
+            /* copied from the hotbar slots: rgb(0 0 0 / 33%), 1px .2 hairline,
+               10px radius */
+            background: rgb(0 0 0 / 33%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
             box-shadow: none;
-            transition: background .18s ease, border-color .18s ease, transform .18s cubic-bezier(.4, 0, .2, 1), box-shadow .18s ease;
+            transition: background .16s ease, border-color .16s ease, transform .16s cubic-bezier(.4, 0, .2, 1);
         }
 
         #app-tray .app-icon:hover .app-bg {
-            background: rgba(255, 255, 255, 0.09) !important;
-            border-color: rgba(255, 255, 255, 0.30);
-            transform: translateY(-3px);
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.40);
+            background: rgba(0, 0, 0, 0.45) !important;
+            border-color: rgba(255, 255, 255, 0.32);
         }
 
         #app-tray .app-icon:active .app-bg {
-            background: rgba(255, 255, 255, 0.13) !important;
+            background: rgba(0, 0, 0, 0.55) !important;
             border-color: rgba(255, 255, 255, 0.35);
             transform: scale(0.97);
-            box-shadow: none;
             filter: none;
-        }
-
-        #app-tray .app-icon span {
-            color: rgba(255, 255, 255, 0.85);
-            font-family: 'Outfit', system-ui, sans-serif;
-            font-size: 11px;
-            font-weight: 600;
-            letter-spacing: 0.3px;
-            text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
-        }
-
-        /* =========================================================
-           🎒 HUD hotbar — same material as the app tray / modals
-           The panel + slots carry the shell attributes inline; these rules
-           add the hover/press states CSS can't express inline, and skip
-           the equipped slot so its gold hairline survives.
-           ========================================================= */
-        #hud-hotbar .hud-slot {
-            transition: background .18s ease, border-color .18s ease, transform .18s cubic-bezier(.4, 0, .2, 1), box-shadow .18s ease;
-        }
-
-        #hud-hotbar .hud-slot:not(.is-active):hover {
-            background: rgba(255, 255, 255, 0.09) !important;
-            border-color: rgba(255, 255, 255, 0.30) !important;
-            transform: translateY(-2px);
-            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
-        }
-
-        #hud-hotbar .hud-slot:not(.is-active):active {
-            background: rgba(255, 255, 255, 0.13) !important;
-            border-color: rgba(255, 255, 255, 0.35) !important;
-            transform: scale(0.97);
-            box-shadow: none;
-        }
-
-        #hud-hotbar .hud-slot.is-active:hover {
-            border-color: rgba(241, 196, 15, 1) !important;
-            background: rgba(241, 196, 15, 0.14) !important;
         }
 
 

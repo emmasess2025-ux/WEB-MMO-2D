@@ -730,16 +730,11 @@ function renderHudHotbar() {
         slot.innerHTML = "";
 
         // --- THE FIX: Only glow if Active AND a weapon is equipped ---
-        const isActiveSlot = (player.activeSlot === i && player.equippedWeapon !== "none");
-        slot.classList.toggle('is-active', isActiveSlot);
-        if (isActiveSlot) {
-            // same button material as the app tray, gold hairline for "equipped"
-            slot.style.border = "1px solid rgba(241, 196, 15, 0.85)";
-            slot.style.background = "rgba(241, 196, 15, 0.10)";
-            slot.style.boxShadow = "none";
+        if (player.activeSlot === i && player.equippedWeapon !== "none") {
+            slot.style.border = "2px solid #f1c40f";
+            slot.style.boxShadow = "0 0 15px rgba(241, 196, 15, 0.6)";
         } else {
-            slot.style.border = "1px solid rgba(255, 255, 255, 0.10)";
-            slot.style.background = "rgba(255, 255, 255, 0.05)";
+            slot.style.border = "2px solid rgba(255, 255, 255, 0.2)";
             slot.style.boxShadow = "none";
         }
 
