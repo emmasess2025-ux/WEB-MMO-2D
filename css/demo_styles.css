@@ -2064,12 +2064,16 @@
 
         #squad-main-modal .squad-standard-frame {
             box-sizing: border-box !important;
-            border: 12px solid transparent !important;
-            border-image-source: var(--pixel-frame);
-            border-image-slice: 12;
-            border-image-width: 12px;
+            /* ⚠️ never use the `border` shorthand here: it resets
+               border-image to none and silently kills the 9-slice art */
+            border-width: 12px !important;
+            border-style: solid !important;
+            border-color: transparent !important;
+            border-image-source: var(--pixel-frame) !important;
+            border-image-slice: 12 !important;
+            border-image-width: 12px !important;
             --pixel-frame: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' shape-rendering='crispEdges'><path fill='%230E1116' d='M0,12L4,12L4,8L8,8L8,4L12,4L12,0L52,0L56,0L56,4L60,4L60,8L64,8L64,12L64,52L64,56L60,56L60,60L56,60L56,64L52,64L12,64L8,64L8,60L4,60L4,56L0,56L0,52Z'/><path fill='%234E5768' d='M2,14L6,14L6,10L10,10L10,6L14,6L14,2L50,2L54,2L54,6L58,6L58,10L62,10L62,14L62,50L62,54L58,54L58,58L54,58L54,62L50,62L14,62L10,62L10,58L6,58L6,54L2,54L2,50Z'/></svg>");
-            border-image-repeat: stretch stretch;
+            border-image-repeat: stretch stretch !important;
             border-radius: 0 !important;
             background-color: #2F3540 !important;
             box-shadow: none !important;
@@ -2106,11 +2110,13 @@
         /* ---------- hub cards: same 12px / 3-step corners ---------- */
         #squad-main-modal .squad-hub-card {
             box-sizing: border-box !important;
-            border: 12px solid transparent !important;
-            border-image-source: var(--pixel-frame);
-            border-image-slice: 12;
-            border-image-width: 12px;
-            border-image-repeat: stretch stretch;
+            border-width: 12px !important;
+            border-style: solid !important;
+            border-color: transparent !important;
+            border-image-source: var(--pixel-frame) !important;
+            border-image-slice: 12 !important;
+            border-image-width: 12px !important;
+            border-image-repeat: stretch stretch !important;
             border-radius: 0 !important;
             background-color: #353C49 !important;
             background-image: conic-gradient(rgba(255, 255, 255, 0.05) 25%, transparent 0 50%, rgba(255, 255, 255, 0.05) 0 75%, transparent 0) !important;
@@ -2152,11 +2158,13 @@
             height: 40px !important;
             top: 8px !important;
             right: 10px !important;
-            border: 12px solid transparent !important;
-            border-image-source: var(--pixel-frame);
-            border-image-slice: 12;
-            border-image-width: 12px;
-            border-image-repeat: stretch stretch;
+            border-width: 12px !important;
+            border-style: solid !important;
+            border-color: transparent !important;
+            border-image-source: var(--pixel-frame) !important;
+            border-image-slice: 12 !important;
+            border-image-width: 12px !important;
+            border-image-repeat: stretch stretch !important;
             border-radius: 0 !important;
             background-color: #353C49 !important;
             box-shadow: none !important;
