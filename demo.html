@@ -355,28 +355,28 @@
             <div class="app-bg">
                 <img src="items/icons/Message-Three-Dots.png" class="pixel-icon" alt="Feedback">
             </div>
-            <span style="color: #ff9a9e;" data-i18n="hud.feedback">Feedback</span>
+            <span data-i18n="hud.feedback">Feedback</span>
         </div>
 
         <div class="app-icon" id="app-discord">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #5865F2 0%, #7289DA 100%); box-shadow: 0 0 12px rgba(88, 101, 242, 0.6); display: flex; align-items: center; justify-content: center;">
-                <svg viewBox="0 0 127.14 96.36" style="width: 22px; height: 22px; fill: white; display: block;">
+                style="display: flex; align-items: center; justify-content: center;">
+                <svg viewBox="0 0 127.14 96.36" style="width: 22px; height: 22px; fill: #5865F2; display: block;">
                     <path
                         d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,45.91,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,45.91,96.12,53,91.08,65.69,84.69,65.69Z" />
                 </svg>
             </div>
             <span
-                style="color: #94a3ff; font-weight: bold; text-shadow: 0 0 5px rgba(88, 101, 242, 0.5);">Discord</span>
+                style="font-weight: bold;">Discord</span>
         </div>
 
         <div class="app-icon" id="app-argems">
             <div class="app-bg"
                >
                 <span style="font-size: 24px;"><img src="items/icons/argem.png" alt="Argem"
-                        style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;"></span>
+                        style="height: 1.2em; vertical-align: text-bottom; image-rendering: pixelated;"></span>
             </div>
-            <span style="color: #f1c40f; font-weight: bold; text-shadow: 0 0 5px rgba(241,196,15,0.5);">Argems</span>
+            <span>Argems</span>
         </div>
 
         <div class="app-icon" id="app-edit-mode" style="display: none;">
@@ -388,23 +388,23 @@
 
         <div class="app-icon" id="app-god-panel" style="display: none;">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); box-shadow: 0 0 15px #38ef7d;">
+>
                 <img src="items/icons/admin.png" class="pixel-icon" alt="God Panel">
             </div>
-            <span style="color: #38ef7d;" data-i18n="hud.godPanel">God Panel</span>
+            <span data-i18n="hud.godPanel">God Panel</span>
         </div>
         <div class="app-icon" id="app-skel" style="display: none;">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #8e44ad 0%, #c39bd3 100%); box-shadow: 0 0 15px #8e44ad;">
+>
                 <img src="items/icons/skel.png" class="pixel-icon" alt="Skel Edit">
             </div>
-            <span style="color: #c39bd3;" data-i18n="hud.skelEdit">Skel Edit</span>
+            <span data-i18n="hud.skelEdit">Skel Edit</span>
         </div>
 
         <div class="app-icon" id="app-aargscript" style="display: none;">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 15px #00c6ff;">
-                <span style="font-size: 20px; color: white; font-family: monospace; font-weight: bold;">{ }</span>
+                style="display: flex; align-items: center; justify-content: center;">
+                <span style="font-size: 20px; font-family: monospace; font-weight: bold;">{ }</span>
             </div>
             <span class="app-label">Aarg Studio</span>
         </div>
@@ -2168,19 +2168,19 @@
         <!-- 🛡️ Profile Click Blocker Button (Bottom of item hudbar, outside of it) -->
         <button id="btn-toggle-profile-block" class="hud-profile-block-btn active"
             title="Profile Blocker: ON (Clicks won't open profiles while holding an item)"
-            style="pointer-events: auto; margin-right: 12px; width: 48px; height: 38px; background: rgba(231, 76, 60, 0.22); backdrop-filter: blur(12px); border: 1.5px solid rgba(231, 76, 60, 0.7); border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 0 12px rgba(231, 76, 60, 0.35); outline: none; position: relative; padding: 0;">
+            style="pointer-events: auto; margin-right: 12px; width: 48px; height: 38px; background: rgba(255, 255, 255, 0.06); backdrop-filter: blur(12px); border: 1.5px solid rgba(255, 255, 255, 0.2); border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: none; outline: none; position: relative; padding: 0;">
             <div id="profile-block-icon"
                 style="display: flex; align-items: center; justify-content: center; pointer-events: none;">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff6b6b" stroke-width="2"
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                     <circle cx="12" cy="9" r="2.5"></circle>
                     <path d="M7 17c0-2 2-3.5 5-3.5s5 1.5 5 3.5"></path>
-                    <line x1="4" y1="4" x2="20" y2="20" stroke="#ff4757" stroke-width="2.5"></line>
+                    <line x1="4" y1="4" x2="20" y2="20" stroke="rgba(255,255,255,0.9)" stroke-width="2.5"></line>
                 </svg>
             </div>
             <span id="profile-block-dot"
-                style="position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #ff4757; box-shadow: 0 0 6px #ff4757;"></span>
+                style="position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.5); box-shadow: none;"></span>
         </button>
     </div>
 
@@ -3059,7 +3059,7 @@
                     <div
                         style="width: 50px; height: 50px; background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%); border-radius: 12px; display: flex; justify-content: center; align-items: center; font-size: 28px; box-shadow: 0 0 15px rgba(241,196,15,0.3);">
                         <img src="items/icons/argem.png" alt="Argem"
-                            style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;">
+                            style="height: 1.2em; vertical-align: text-bottom; image-rendering: pixelated;">
                     </div>
                     <div>
                         <h2 style="margin: 0; color: white; font-family: sans-serif; font-size: 24px;">Argems Store</h2>
@@ -3076,7 +3076,7 @@
                         <span id="argems-balance-display"
                             style="display: inline-block; color: #f1c40f; font-family: monospace; font-size: 20px; font-weight: bold; text-shadow: 0 0 10px rgba(241,196,15,0.5);">0
                             <img src="items/icons/argem.png" alt="Argem"
-                                style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;"></span>
+                                style="height: 1.2em; vertical-align: text-bottom; image-rendering: pixelated;"></span>
                     </div>
                     <button id="close-argems-modal"
                         style="background: transparent; border: none; color: #aaa; font-size: 28px; cursor: pointer; transition: 0.2s;">×</button>
@@ -3711,7 +3711,7 @@
     <script src="js/ui_editor.js?v=31"></script>
     <script src="js/ui_map_editor.js?v=31"></script>
     <script src="js/ui_shop.js?v=34"></script>
-    <script src="js/ui_inventory.js?v=37"></script>
+    <script src="js/ui_inventory.js?v=38"></script>
     <script src="js/ui_island.js?v=32"></script>
     <script src="js/ui_joystick.js?v=31"></script>
     <script src="js/input_pc.js?v=31"></script>

@@ -731,8 +731,9 @@ function renderHudHotbar() {
 
         // --- THE FIX: Only glow if Active AND a weapon is equipped ---
         if (player.activeSlot === i && player.equippedWeapon !== "none") {
-            slot.style.border = "2px solid #f1c40f";
-            slot.style.boxShadow = "0 0 15px rgba(241, 196, 15, 0.6)";
+            // plain: no colour and no glow, just a brighter outline
+            slot.style.border = "2px solid rgba(255, 255, 255, 0.55)";
+            slot.style.boxShadow = "none";
         } else {
             slot.style.border = "2px solid rgba(255, 255, 255, 0.2)";
             slot.style.boxShadow = "none";
