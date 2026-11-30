@@ -2040,9 +2040,11 @@
            ========================================================= */
         #squad-main-modal .squad-standard-frame {
             /* --- panel: 9-slice, 4px source slice rendered at 2x (8px) --- */
-            background: transparent !important;
-            border: 8px solid transparent !important;
-            border-image-source: url('../items/ui/UI_Flat_Frame.png');
+            /* Solid fallbacks: if border-image ever fails to paint, the panel
+               is still an opaque block instead of a hole into the game world. */
+            background: #ADB7C4 !important;
+            border: 8px solid #535353 !important;
+            border-image-source: url('../items/ui/UI_Flat_Frame_opaque.png');
             border-image-slice: 4 fill;
             border-image-width: 8px;
             border-image-repeat: stretch stretch;
