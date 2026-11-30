@@ -2213,8 +2213,8 @@
         /* everything below the header keys off the head badge's real height
            (set by JS from the cropped sprite size), so no dead space */
         #profile-modal .profile-card {
-            --profile-head-h: 120px;
-            --profile-body-top: calc(8px + var(--profile-head-h) + 10px);
+            --profile-header-h: 56px;
+            --profile-body-top: calc(8px + var(--profile-header-h) + 10px);
         }
 
         #profile-modal .profile-info-col {
@@ -2228,7 +2228,7 @@
             position: absolute;
             left: 16px;
             right: 16px;
-            top: calc(8px + var(--profile-head-h) + 4px);
+            top: calc(8px + var(--profile-header-h) + 4px);
             height: 1px;
             transform: scaleY(0.5);
             transform-origin: top center;

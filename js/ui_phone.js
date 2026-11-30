@@ -74,6 +74,7 @@ const prCtx = profileCanvas.getContext('2d');
 const profileHeadCanvas = document.getElementById('profile-head-canvas');
 const prHeadCtx = profileHeadCanvas ? profileHeadCanvas.getContext('2d') : null;
 const profileCardEl = document.querySelector('#profile-modal .profile-card');
+const profileHeaderEl = document.querySelector('#profile-modal .profile-header');
 
 // =========================================================
 // 🧷 TIGHT HEAD CROP
@@ -754,8 +755,9 @@ function drawProfileAnimation() {
             const hc = profileHeadCanvas;
             const box = headTightBox(dynHead, headRow, pFrameW, headFrameH);
 
-            // integer scale, capped so the badge never exceeds ~128px tall
-            let hs = Math.floor(128 / box.h);
+            // integer scale, capped so the badge stays ~32px on its long side
+            const PROFILE_HEAD_TARGET = 32;
+            let hs = Math.floor(PROFILE_HEAD_TARGET / Math.max(box.w, box.h));
             if (!isFinite(hs) || hs < 1) hs = 1;
             if (hs > 12) hs = 12;
 
@@ -776,12 +778,14 @@ function drawProfileAnimation() {
                 0, 0, cw, ch
             );
 
-            // publish the real badge height so the divider and the three
-            // columns below it sit right underneath whatever the sprite is
+            // publish the header strip's real height so the divider and the
+            // three body columns sit right underneath it. The rank badge can
+            // be taller than the head, so measure the block, not the canvas.
             if (profileCardEl) {
-                const px = ch + 'px';
-                if (profileCardEl.style.getPropertyValue('--profile-head-h') !== px) {
-                    profileCardEl.style.setProperty('--profile-head-h', px);
+                const headerH = (profileHeaderEl && profileHeaderEl.offsetHeight) || ch;
+                const px = headerH + 'px';
+                if (profileCardEl.style.getPropertyValue('--profile-header-h') !== px) {
+                    profileCardEl.style.setProperty('--profile-header-h', px);
                 }
             }
         }
