@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=36">
+    <link rel="stylesheet" href="css/demo_styles.css?v=37">
 </head>
 
 <body>
@@ -300,6 +300,10 @@
     </button>
 
     <div id="app-tray">
+        <button id="app-tray-close" title="Cerrar"
+            onclick="event.stopPropagation(); document.getElementById('app-tray').classList.remove('open');">
+            <img src="items/icons/x.png" alt="X">
+        </button>
         <div class="app-icon" id="app-auth">
             <div class="app-bg">
                 <img src="items/icons/door.png" class="pixel-icon" alt="Login">
