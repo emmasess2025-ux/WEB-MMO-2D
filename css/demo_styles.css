@@ -2032,12 +2032,15 @@
         .boba-tip-flash { animation: bobaTipFlash 0.55s ease; }
 
         /* =========================================================
-           🧪 UI EXPERIMENT 3 — "Pixel Corners" skin for the Squad Hub
-           Dark palette + rounded silhouette, but the corners are drawn as
-           4px STEPS and the outline follows those steps, so every line in
-           the panel reads as pixels instead of a smooth vector curve.
-           Technique: clip-path staircase + chained drop-shadows for the
-           outline (a drop-shadow follows the clipped silhouette).
+           🧪 UI EXPERIMENT 4 — "Pixel Steps + Dither" Squad Hub skin
+           - corners are 4px staircases (clip-path), on the panel AND on
+             every four-sided element inside it
+           - the black outline is an INSET ring: an inset shadow is painted
+             inside the clip, so it can never be clipped away (that is why
+             the outline vanished when it was a border + drop-shadow)
+           - the dither texture lives on the hub cards only
+           - the hard drop shadow sits on .squad-frame-shadow, because
+             filter + clip-path on the SAME element clips the shadow away
            Scope: #squad-main-modal only. To revert: delete this block.
            ========================================================= */
         @keyframes squadModalPopFlat {
@@ -2045,28 +2048,31 @@
             to { opacity: 1; }
         }
 
+        /* Outer hard shadow, no blur. Separate element from the clip-path. */
+        #squad-main-modal .squad-frame-shadow {
+            display: flex;
+            filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+        }
+
         #squad-main-modal .squad-standard-frame {
-            background: #2F3540 !important;
+            background-color: #2F3540 !important;
             border: 0 !important;
             border-radius: 0 !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-            /* 3 x 4px steps per corner = a 12px pixel-art rounded corner */
+            /* 3 x 4px steps per corner */
             clip-path: polygon(0 12px,
                     4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
                     calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
                     100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
                     12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
-            /* 4 offset copies = 2px outline that follows the steps; the last
-               one is the hard shadow. No blur anywhere. */
-            filter:
-                drop-shadow(2px 0 0 #0E1116) drop-shadow(-2px 0 0 #0E1116) drop-shadow(0 2px 0 #0E1116) drop-shadow(0 -2px 0 #0E1116) drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+            /* 2px black outline + 2px inner bevel, both inside the clip */
             box-shadow:
-                inset 0 2px 0 #5A6373,
-                inset 0 -2px 0 #1A1E25 !important;
+                inset 0 0 0 2px #0E1116,
+                inset 0 0 0 4px #4E5768 !important;
             color: #E6ECF5;
             font-family: 'VT323', monospace;
-            /* opacity-only pop: a scale animation would blur the 1-2px lines */
+            /* opacity-only pop: scale() would blur the 1-2px lines */
             animation: squadModalPopFlat 0.12s steps(2) forwards;
         }
 
@@ -2091,23 +2097,34 @@
             color: #A9B4C6 !important;
         }
 
+        /* ---------- hub cards: stepped corners + dither + outline ---------- */
         #squad-main-modal .squad-hub-card {
-            background: #353C49 !important;
-            border: 2px solid #0E1116 !important;
+            background-color: #353C49 !important;
+            /* 4px checker dither, cards only */
+            background-image: conic-gradient(rgba(255, 255, 255, 0.05) 25%, transparent 0 50%, rgba(255, 255, 255, 0.05) 0 75%, transparent 0) !important;
+            background-size: 4px 4px !important;
+            border: 0 !important;
             border-radius: 0 !important;
-            box-shadow: inset 0 2px 0 #4E5768, 3px 3px 0 rgba(0, 0, 0, 0.45) !important;
+            /* 2 x 4px steps per corner */
+            clip-path: polygon(0 8px,
+                    4px 8px, 4px 4px, 8px 4px, 8px 0,
+                    calc(100% - 8px) 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% 8px,
+                    100% calc(100% - 8px), 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, calc(100% - 8px) 100%,
+                    8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+            box-shadow:
+                inset 0 0 0 2px #0E1116,
+                inset 0 0 0 3px #4E5768 !important;
             transition: none !important;
         }
 
         #squad-main-modal .squad-hub-card:hover {
-            background: #3E4655 !important;
+            background-color: #3E4655 !important;
             transform: translate(-1px, -1px) !important;
-            box-shadow: inset 0 2px 0 #4E5768, 4px 4px 0 rgba(0, 0, 0, 0.45) !important;
         }
 
         #squad-main-modal .squad-hub-card:active {
-            transform: translate(2px, 2px) !important;
-            box-shadow: inset 0 2px 0 #4E5768, 0 0 0 rgba(0, 0, 0, 0.45) !important;
+            background-color: #2E3440 !important;
+            transform: translate(1px, 1px) !important;
         }
 
         #squad-main-modal .squad-hub-info h4 {
@@ -2123,25 +2140,31 @@
             color: #A9B4C6 !important;
         }
 
+        /* ---------- close button: 4px notched corners ---------- */
         #squad-main-modal .squad-modal-close-btn {
-            background: #353C49 !important;
-            border: 2px solid #0E1116 !important;
+            background-color: #353C49 !important;
+            border: 0 !important;
             border-radius: 0 !important;
-            box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45) !important;
+            clip-path: polygon(0 4px,
+                    4px 4px, 4px 0,
+                    calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
+                    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
+                    4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+            box-shadow:
+                inset 0 0 0 2px #0E1116,
+                inset 0 0 0 3px #4E5768 !important;
             transition: none !important;
         }
 
         #squad-main-modal .squad-modal-close-btn:hover {
-            background: #4A3540 !important;
-            border-color: #8A3B3B !important;
+            background-color: #4A3540 !important;
             transform: none !important;
         }
 
         #squad-main-modal .squad-modal-close-btn:active {
-            transform: translate(2px, 2px) !important;
-            box-shadow: none !important;
+            background-color: #3A2A33 !important;
+            transform: translate(1px, 1px) !important;
         }
-
 
 
 

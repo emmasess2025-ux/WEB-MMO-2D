@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=36">
+    <link rel="stylesheet" href="css/demo_styles.css?v=37">
 </head>
 
 <body>
@@ -1181,6 +1181,9 @@
     <!-- 1. SQUAD MAIN HUB -->
     <div id="squad-main-modal"
         style="display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; justify-content: center; align-items: center; z-index: 3000;">
+        <!-- wrapper carries the drop-shadow: filter + clip-path on the SAME element
+             would clip the shadow away, so they have to live on separate elements -->
+        <div class="squad-frame-shadow">
         <div class="squad-standard-frame">
             <div class="squad-modal-header">
                 <h3 class="squad-modal-title" data-i18n="squad.title">Centro de Clanes & Squads</h3>
@@ -1226,6 +1229,7 @@
                     </div>
                 </button>
             </div>
+        </div>
         </div>
     </div>
 
