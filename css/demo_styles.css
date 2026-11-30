@@ -2032,23 +2032,20 @@
         .boba-tip-flash { animation: bobaTipFlash 0.55s ease; }
 
         /* =========================================================
-           🧪 UI EXPERIMENT 6 — "9-slice Pixel Shell" Squad Hub skin
-           The stepped corner is drawn ONCE inside a tiny SVG and applied
-           as a 9-slice (border-image). Corner slices are used 1:1 and are
-           never stretched, so every corner on every element has exactly
-           the same 3 steps — panel, hub cards and close button alike.
+           🧪 UI EXPERIMENT 5 — "Nested Pixel Shell" Squad Hub skin
+           Corners are 4px staircases, and the black outline is a REAL
+           RING made from three nested shapes:
 
-           Why this instead of clip-path:
-             - clip-path cuts a box, so a child (the header) painted over it
-               hides the ring at the top corners
-             - two clips at different insets make the ring's steps drift
-               against the element's steps (looked like 1 step vs 2)
-             - border-image draws the corner art itself, so the outline is
-               part of the art and cannot be covered or clipped away
+               frame background : #0E1116   (the outline, 0-2px)
+               ::before  inset 2px         : #4E5768 (bevel, 2-4px)
+               ::after   inset 4px         : #2F3540 (panel fill, 4px+)
 
-           The SVG is 64x64 with 12px staircases (3 x 4px steps):
-             #0E1116 outline 0-2px, #4E5768 bevel 2-4px, then transparent
-           so the element's own background shows through the middle.
+           Why not box-shadow? An inset shadow is painted along the border
+           BOX, then clip-path cuts it, so the ring vanishes exactly at the
+           steps. Only nested shapes can trace a staircase.
+
+           Every shape uses the SAME polygon; offsetting by (2,2) gives a
+           uniform 2px band because all edges are horizontal or vertical.
 
            Scope: #squad-main-modal only. To revert: delete this block.
            ========================================================= */
@@ -2057,33 +2054,58 @@
             to { opacity: 1; }
         }
 
+        /* outer hard shadow, no blur; filter must live on its own element */
         #squad-main-modal .squad-frame-shadow {
             display: flex;
             filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
         }
 
         #squad-main-modal .squad-standard-frame {
-            box-sizing: border-box !important;
-            /* ⚠️ never use the `border` shorthand here: it resets
-               border-image to none and silently kills the 9-slice art */
-            border-width: 12px !important;
-            border-style: solid !important;
-            border-color: transparent !important;
-            border-image-source: var(--pixel-frame) !important;
-            border-image-slice: 12 !important;
-            border-image-width: 12px !important;
-            --pixel-frame: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' shape-rendering='crispEdges'><path fill='%230E1116' d='M0,12L4,12L4,8L8,8L8,4L12,4L12,0L52,0L56,0L56,4L60,4L60,8L64,8L64,12L64,52L64,56L60,56L60,60L56,60L56,64L52,64L12,64L8,64L8,60L4,60L4,56L0,56L0,52Z'/><path fill='%234E5768' d='M2,14L6,14L6,10L10,10L10,6L14,6L14,2L50,2L54,2L54,6L58,6L58,10L62,10L62,14L62,50L62,54L58,54L58,58L54,58L54,62L50,62L14,62L10,62L10,58L6,58L6,54L2,54L2,50Z'/></svg>");
-            border-image-repeat: stretch stretch !important;
+            position: relative;
+            isolation: isolate;
+            padding: 4px !important;
+            background: #0E1116 !important;
+            border: 0 !important;
             border-radius: 0 !important;
-            background-color: #2F3540 !important;
-            box-shadow: none !important;
-            padding: 0 !important;
-            clip-path: none !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+            box-shadow: none !important;
             color: #E6ECF5;
             font-family: 'VT323', monospace;
             animation: squadModalPopFlat 0.12s steps(2) forwards;
+        }
+
+        /* bevel ring: 2px inside the black outline */
+        #squad-main-modal .squad-standard-frame::before {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            z-index: -1;
+            background: #4E5768;
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+        }
+
+        /* panel fill: 4px inside, sits above the bevel, below the content */
+        #squad-main-modal .squad-standard-frame::after {
+            content: '';
+            position: absolute;
+            inset: 4px;
+            z-index: -1;
+            background: #2F3540;
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
         }
 
         #squad-main-modal .squad-modal-header {
@@ -2091,6 +2113,12 @@
             padding: 0 56px !important;
             background: #232833 !important;
             border-bottom: 2px solid #0E1116 !important;
+            /* top corners follow the panel's shell so the header can never
+               paint over the black ring; bottom stays square (it's interior) */
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% 100%, 0 100%);
         }
 
         #squad-main-modal .squad-modal-title {
@@ -2107,35 +2135,52 @@
             color: #A9B4C6 !important;
         }
 
-        /* ---------- hub cards: same 12px / 3-step corners ---------- */
+        /* ---------- hub cards: same nested-shell trick, 8px steps ---------- */
         #squad-main-modal .squad-hub-card {
-            box-sizing: border-box !important;
-            border-width: 12px !important;
-            border-style: solid !important;
-            border-color: transparent !important;
-            border-image-source: var(--pixel-frame) !important;
-            border-image-slice: 12 !important;
-            border-image-width: 12px !important;
-            border-image-repeat: stretch stretch !important;
+            position: relative;
+            isolation: isolate;
+            background: #0E1116 !important;
+            border: 0 !important;
             border-radius: 0 !important;
-            background-color: #353C49 !important;
-            background-image: conic-gradient(rgba(255, 255, 255, 0.05) 25%, transparent 0 50%, rgba(255, 255, 255, 0.05) 0 75%, transparent 0) !important;
-            background-size: 4px 4px !important;
-            /* the 12px border already provides the inset */
-            padding: 4px 8px !important;
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
             box-shadow: none !important;
-            clip-path: none !important;
             transition: none !important;
         }
 
+        /* card fill: 2px inside the black ring, dither texture on the fill */
+        #squad-main-modal .squad-hub-card::before {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            z-index: -1;
+            background-color: #353C49;
+            background-image: conic-gradient(rgba(255, 255, 255, 0.05) 25%, transparent 0 50%, rgba(255, 255, 255, 0.05) 0 75%, transparent 0);
+            background-size: 4px 4px;
+            clip-path: polygon(0 12px,
+                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+        }
+
         #squad-main-modal .squad-hub-card:hover {
-            background-color: #3E4655 !important;
             transform: translate(-1px, -1px) !important;
         }
 
+        #squad-main-modal .squad-hub-card:hover::before {
+            background-color: #3E4655;
+        }
+
         #squad-main-modal .squad-hub-card:active {
-            background-color: #2E3440 !important;
             transform: translate(1px, 1px) !important;
+        }
+
+        #squad-main-modal .squad-hub-card:active::before {
+            background-color: #2E3440;
         }
 
         #squad-main-modal .squad-hub-info h4 {
@@ -2151,34 +2196,40 @@
             color: #A9B4C6 !important;
         }
 
-        /* ---------- close button: same 12px / 3-step corners ---------- */
+        /* ---------- close button: 4px notch, same nested shell ---------- */
         #squad-main-modal .squad-modal-close-btn {
-            box-sizing: border-box !important;
-            width: 40px !important;
-            height: 40px !important;
-            top: 8px !important;
-            right: 10px !important;
-            border-width: 12px !important;
-            border-style: solid !important;
-            border-color: transparent !important;
-            border-image-source: var(--pixel-frame) !important;
-            border-image-slice: 12 !important;
-            border-image-width: 12px !important;
-            border-image-repeat: stretch stretch !important;
+            position: absolute;
+            isolation: isolate;
+            background: #0E1116 !important;
+            border: 0 !important;
             border-radius: 0 !important;
-            background-color: #353C49 !important;
+            clip-path: polygon(0 4px,
+                    4px 4px, 4px 0,
+                    calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
+                    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
+                    4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
             box-shadow: none !important;
-            clip-path: none !important;
             transition: none !important;
         }
 
-        #squad-main-modal .squad-modal-close-btn:hover {
-            background-color: #4A3540 !important;
-            transform: none !important;
+        #squad-main-modal .squad-modal-close-btn::before {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            z-index: -1;
+            background: #353C49;
+            clip-path: polygon(0 4px,
+                    4px 4px, 4px 0,
+                    calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
+                    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
+                    4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+        }
+
+        #squad-main-modal .squad-modal-close-btn:hover::before {
+            background: #4A3540;
         }
 
         #squad-main-modal .squad-modal-close-btn:active {
-            background-color: #3A2A33 !important;
             transform: translate(1px, 1px) !important;
         }
 
