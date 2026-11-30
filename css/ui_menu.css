@@ -1,0 +1,285 @@
+/* =========================================================
+   🎛️ CONSOLE MENU — Phase 1 launcher (flag: ?ui=console)
+   One shell + a left rail of sections. Every row calls the same
+   code the old app tray / HUD buttons call, so nothing new can
+   break: this is a reorganised launcher, not a rewrite.
+
+   Uses the same nested-shell technique as the Squad Hub:
+   black outline 0-2px, bevel 2-4px, fill 4px+, all from one
+   staircase polygon so the corners stay closed.
+   ========================================================= */
+
+#arg-console {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 9, 12, 0.72);
+    font-family: 'VT323', monospace;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+#arg-console.is-open { display: flex; }
+
+/* ---------- shell ---------- */
+.arg-panel {
+    position: relative;
+    isolation: isolate;
+    width: min(940px, 94vw);
+    height: min(640px, 88vh);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: #0E1116;
+    color: #E6ECF5;
+    clip-path: polygon(0 12px,
+            4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+            calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+            100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
+            12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+    filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+}
+
+.arg-panel::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    z-index: -1;
+    background: #4E5768;
+    clip-path: inherit;
+}
+
+.arg-panel::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    z-index: -1;
+    background: #2F3540;
+    clip-path: inherit;
+}
+
+/* ---------- header ---------- */
+.arg-head {
+    height: 52px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: #232833;
+    border-bottom: 2px solid #0E1116;
+    /* top corners follow the shell, bottom stays square */
+    clip-path: polygon(0 12px,
+            4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
+            calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
+            100% 100%, 0 100%);
+}
+
+.arg-title {
+    font-size: 22px;
+    letter-spacing: 1px;
+    color: #E6ECF5;
+    text-shadow: 0 2px 0 #0E1116;
+}
+
+.arg-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    background: #2C3340;
+    box-shadow: inset 0 0 0 2px #0E1116;
+    font-size: 16px;
+    color: #A9B4C6;
+}
+
+.arg-chip b { color: #E6ECF5; font-weight: normal; }
+
+.arg-close {
+    width: 34px;
+    height: 30px;
+    margin-left: 10px;
+    background: #353C49;
+    color: #E6ECF5;
+    border: 0;
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 2px #0E1116;
+}
+
+.arg-close:hover { background: #4A3540; }
+.arg-close:active { transform: translate(1px, 1px); }
+
+/* ---------- body ---------- */
+.arg-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+
+.arg-rail {
+    width: 196px;
+    flex-shrink: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    border-right: 2px solid #0E1116;
+    background: #2A303B;
+}
+
+.arg-rail-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 9px;
+    background: transparent;
+    border: 0;
+    color: #A9B4C6;
+    font: inherit;
+    font-size: 18px;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 0 transparent;
+}
+
+.arg-rail-item img {
+    width: 16px;
+    height: 16px;
+    image-rendering: pixelated;
+    opacity: 0.85;
+}
+
+.arg-rail-item:hover { background: #333A48; color: #E6ECF5; }
+
+.arg-rail-item.is-active {
+    background: #3E4655;
+    color: #E6ECF5;
+    box-shadow: inset 0 0 0 2px #0E1116;
+}
+
+.arg-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.arg-pane-head {
+    padding: 12px 18px 4px;
+    font-size: 15px;
+    color: #8D97A8;
+    letter-spacing: 0.5px;
+}
+
+.arg-rows {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.arg-row {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    background: #353C49;
+    border: 0;
+    color: #E6ECF5;
+    font: inherit;
+    font-size: 19px;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 2px #0E1116;
+}
+
+.arg-row small {
+    display: block;
+    font-size: 13px;
+    color: #97A2B4;
+    letter-spacing: 0.3px;
+}
+
+.arg-row:hover { background: #3E4655; }
+
+.arg-row:active {
+    background: #2E3440;
+    transform: translate(1px, 1px);
+}
+
+.arg-row[disabled] {
+    cursor: default;
+    background: #2C313B;
+    color: #6C7585;
+}
+
+.arg-row[disabled] small { color: #5C6474; }
+.arg-row[disabled]:hover { background: #2C313B; }
+
+.arg-foot {
+    flex-shrink: 0;
+    padding: 6px 16px 8px;
+    font-size: 13px;
+    color: #7C8698;
+    letter-spacing: 0.4px;
+    border-top: 2px solid #0E1116;
+}
+
+.arg-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 54px;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    background: #0E1116;
+    color: #E6ECF5;
+    font-size: 15px;
+    box-shadow: inset 0 0 0 2px #4E5768;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s steps(2);
+}
+
+.arg-toast.is-on { opacity: 1; }
+
+/* ---------- mobile: rail becomes a tab strip ---------- */
+@media (max-width: 720px), (max-height: 560px) {
+    .arg-panel {
+        width: 96vw;
+        height: 90vh;
+    }
+
+    .arg-body { flex-direction: column; }
+
+    .arg-rail {
+        width: auto;
+        flex-direction: row;
+        gap: 2px;
+        border-right: 0;
+        border-bottom: 2px solid #0E1116;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 6px;
+    }
+
+    .arg-rail-item {
+        flex: 0 0 auto;
+        font-size: 15px;
+        padding: 6px 8px;
+    }
+
+    .arg-rail-item img { width: 14px; height: 14px; }
+
+    .arg-title { font-size: 18px; }
+    .arg-chip { font-size: 13px; }
+    .arg-row { font-size: 17px; }
+}
