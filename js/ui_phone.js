@@ -70,6 +70,9 @@ const closeProfile = document.getElementById('close-profile');
 // --- CONECTADO AL CANVAS CLÁSICO GIGANTE ---
 const profileCanvas = document.getElementById('profile-canvas');
 const prCtx = profileCanvas.getContext('2d');
+// small head badge drawn next to the player name
+const profileHeadCanvas = document.getElementById('profile-head-canvas');
+const prHeadCtx = profileHeadCanvas ? profileHeadCanvas.getContext('2d') : null;
 const profileNameDisplay = document.getElementById('profile-name-display');
 
 // Nuevas variables para el botón de opciones
@@ -695,6 +698,23 @@ function drawProfileAnimation() {
             0, headRow * headFrameH, pFrameW, headFrameH, // X es 0, igual que el sombrero
             finalHeadX, finalHeadY, drawW, headFrameH * drawScale
         );
+
+        // same frame, fitted into the small head badge next to the name
+        if (prHeadCtx) {
+            const hc = profileHeadCanvas;
+            prHeadCtx.imageSmoothingEnabled = false;
+            prHeadCtx.clearRect(0, 0, hc.width, hc.height);
+            const hs = Math.min(hc.width / pFrameW, hc.height / headFrameH);
+            const hw = Math.max(1, Math.round(pFrameW * hs));
+            const hh = Math.max(1, Math.round(headFrameH * hs));
+            prHeadCtx.drawImage(
+                dynHead,
+                0, headRow * headFrameH, pFrameW, headFrameH,
+                Math.round((hc.width - hw) / 2), Math.round((hc.height - hh) / 2), hw, hh
+            );
+        }
+    } else if (prHeadCtx) {
+        prHeadCtx.clearRect(0, 0, profileHeadCanvas.width, profileHeadCanvas.height);
     }
 
     // 5. 🎩 Dibujar SOMBRERO

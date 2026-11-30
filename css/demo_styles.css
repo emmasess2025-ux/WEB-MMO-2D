@@ -2198,6 +2198,13 @@
             align-items: center;
             justify-content: center;
             box-sizing: border-box;
+            /* extra bottom padding lifts the stacked slots ~35px above centre */
+            padding-bottom: 70px;
+        }
+
+        /* avatar column: centred, then lifted the same way (~30px up) */
+        #profile-modal .profile-avatar-col {
+            padding-bottom: 80px !important;
         }
 
         #profile-modal #profile-main-actions {
