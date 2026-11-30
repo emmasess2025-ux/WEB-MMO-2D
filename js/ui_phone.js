@@ -73,6 +73,56 @@ const prCtx = profileCanvas.getContext('2d');
 // small head badge drawn next to the player name
 const profileHeadCanvas = document.getElementById('profile-head-canvas');
 const prHeadCtx = profileHeadCanvas ? profileHeadCanvas.getContext('2d') : null;
+const profileCardEl = document.querySelector('#profile-modal .profile-card');
+
+// =========================================================
+// 🧷 TIGHT HEAD CROP
+// Head sheets are 48x64 per frame but the drawn head only occupies a
+// small part of it (default H_D.png frame 0 is 12x15 at 18,17), so a
+// badge sized to the FRAME is mostly transparent padding. We measure the
+// real alpha bounds once per head image and crop to that, then scale by
+// an integer factor so the badge hugs the sprite and pixels stay square.
+// getImageData throws on a tainted canvas (no CORS), in which case we
+// fall back to the full frame.
+// =========================================================
+const headBoxCache = new Map();
+let headProbe = null;
+
+function headTightBox(img, row, fw, fh) {
+    const key = (img.src || '') + '|' + row + '|' + fw + 'x' + fh;
+    if (headBoxCache.has(key)) return headBoxCache.get(key);
+
+    let box = { x: 0, y: 0, w: fw, h: fh, tight: false };
+    try {
+        if (!headProbe) headProbe = document.createElement('canvas');
+        headProbe.width = fw;
+        headProbe.height = fh;
+        const pctx = headProbe.getContext('2d', { willReadFrequently: true });
+        pctx.clearRect(0, 0, fw, fh);
+        pctx.imageSmoothingEnabled = false;
+        pctx.drawImage(img, 0, row * fh, fw, fh, 0, 0, fw, fh);
+
+        const data = pctx.getImageData(0, 0, fw, fh).data;
+        let minX = fw, minY = fh, maxX = -1, maxY = -1;
+        for (let y = 0; y < fh; y++) {
+            for (let x = 0; x < fw; x++) {
+                if (data[(y * fw + x) * 4 + 3] > 8) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX >= minX && maxY >= minY) {
+            box = { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1, tight: true };
+        }
+    } catch (err) {
+        // tainted canvas -> keep the full frame
+    }
+    headBoxCache.set(key, box);
+    return box;
+}
 const profileNameDisplay = document.getElementById('profile-name-display');
 
 // Nuevas variables para el botón de opciones
@@ -699,19 +749,41 @@ function drawProfileAnimation() {
             finalHeadX, finalHeadY, drawW, headFrameH * drawScale
         );
 
-        // same frame, fitted into the small head badge next to the name
+        // same frame, cropped to the head's real pixels and scaled up
         if (prHeadCtx) {
             const hc = profileHeadCanvas;
+            const box = headTightBox(dynHead, headRow, pFrameW, headFrameH);
+
+            // integer scale, capped so the badge never exceeds ~128px tall
+            let hs = Math.floor(128 / box.h);
+            if (!isFinite(hs) || hs < 1) hs = 1;
+            if (hs > 12) hs = 12;
+
+            const cw = box.w * hs;
+            const ch = box.h * hs;
+            if (hc.width !== cw || hc.height !== ch) {
+                hc.width = cw;
+                hc.height = ch;
+                hc.style.width = cw + 'px';
+                hc.style.height = ch + 'px';
+            }
+
             prHeadCtx.imageSmoothingEnabled = false;
-            prHeadCtx.clearRect(0, 0, hc.width, hc.height);
-            const hs = Math.min(hc.width / pFrameW, hc.height / headFrameH);
-            const hw = Math.max(1, Math.round(pFrameW * hs));
-            const hh = Math.max(1, Math.round(headFrameH * hs));
+            prHeadCtx.clearRect(0, 0, cw, ch);
             prHeadCtx.drawImage(
                 dynHead,
-                0, headRow * headFrameH, pFrameW, headFrameH,
-                Math.round((hc.width - hw) / 2), Math.round((hc.height - hh) / 2), hw, hh
+                box.x, headRow * headFrameH + box.y, box.w, box.h,
+                0, 0, cw, ch
             );
+
+            // publish the real badge height so the divider and the three
+            // columns below it sit right underneath whatever the sprite is
+            if (profileCardEl) {
+                const px = ch + 'px';
+                if (profileCardEl.style.getPropertyValue('--profile-head-h') !== px) {
+                    profileCardEl.style.setProperty('--profile-head-h', px);
+                }
+            }
         }
     } else if (prHeadCtx) {
         prHeadCtx.clearRect(0, 0, profileHeadCanvas.width, profileHeadCanvas.height);
