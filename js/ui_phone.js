@@ -290,17 +290,23 @@ function renderProfileUI(targetPlayer, targetId) {
                 addFriendBtn.title = text;
                 addFriendBtn.setAttribute('aria-label', text);
             };
+            const friendIcon = addFriendBtn.querySelector('img');
+            const setFriendIcon = (file) => {
+                if (friendIcon) friendIcon.src = 'items/icons/' + file;
+            };
             addFriendBtn.classList.toggle('is-friend', !!isFriend);
             addFriendBtn.classList.remove('is-pending');
 
             if (isFriend) {
                 setFriendLabel('profile.unfriend', 'Unfriend');
+                setFriendIcon('unfriend.png');
                 addFriendBtn.onclick = () => {
                     ws.send(MessagePack.encode({ type: 'remove_friend', targetId: targetAccId }));
                     if (typeof profileModal !== 'undefined') profileModal.style.display = 'none';
                 };
             } else {
                 setFriendLabel('profile.addFriend', 'Add Friend');
+                setFriendIcon('add_friend.png');
                 addFriendBtn.onclick = () => {
                     if (!targetAccId) {
                         alert("No puedes agregar como amigo a un Invitado.");

@@ -2189,6 +2189,22 @@
            Icons render at integer scale: add_friend.png is 32x32 (1x),
            Message-Three-Dots.png is 14x13 so it gets exactly 2x = 28px.
            ========================================================= */
+        /* third column: the action slots sit to the right of the data column,
+           stacked vertically. Positioned rather than re-parented so the
+           profile markup and every id stay exactly where the JS expects. */
+        #profile-modal #profile-main-actions {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            flex-direction: column;
+            width: auto !important;
+            max-width: none !important;
+            margin-top: 0 !important;
+            gap: 10px;
+            z-index: 6;
+        }
+
         #profile-modal .profile-slot {
             width: 52px;
             height: 52px;
