@@ -2032,205 +2032,53 @@
         .boba-tip-flash { animation: bobaTipFlash 0.55s ease; }
 
         /* =========================================================
-           🧪 UI EXPERIMENT 5 — "Nested Pixel Shell" Squad Hub skin
-           Corners are 4px staircases, and the black outline is a REAL
-           RING made from three nested shapes:
-
-               frame background : #0E1116   (the outline, 0-2px)
-               ::before  inset 2px         : #4E5768 (bevel, 2-4px)
-               ::after   inset 4px         : #2F3540 (panel fill, 4px+)
-
-           Why not box-shadow? An inset shadow is painted along the border
-           BOX, then clip-path cuts it, so the ring vanishes exactly at the
-           steps. Only nested shapes can trace a staircase.
-
-           Every shape uses the SAME polygon; offsetting by (2,2) gives a
-           uniform 2px band because all edges are horizontal or vertical.
-
-           Scope: #squad-main-modal only. To revert: delete this block.
+           🧩 App tray — matched to the modal shell
+           Same material as .squad-standard-frame: dark glass panel,
+           1px hairline, 20px radius, deep shadow. The app tiles are
+           quiet dark buttons (no gradients), same as the hub cards.
            ========================================================= */
-        @keyframes squadModalPopFlat {
-            from { opacity: 0.6; }
-            to { opacity: 1; }
+        #app-tray {
+            background: rgba(22, 22, 28, 0.96) !important;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 20px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75), 0 0 1px rgba(255, 255, 255, 0.2);
+            padding: 14px 16px 10px;
+            font-family: 'Outfit', system-ui, sans-serif;
         }
 
-        /* outer hard shadow, no blur; filter must live on its own element */
-        #squad-main-modal .squad-frame-shadow {
-            display: flex;
-            filter: drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+        #app-tray .app-bg {
+            /* dark button, mirrors .squad-hub-card */
+            background: rgba(255, 255, 255, 0.05) !important;
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 14px;
+            box-shadow: none;
+            transition: background .18s ease, border-color .18s ease, transform .18s cubic-bezier(.4, 0, .2, 1), box-shadow .18s ease;
         }
 
-        #squad-main-modal .squad-standard-frame {
-            position: relative;
-            isolation: isolate;
-            padding: 4px !important;
-            background: #0E1116 !important;
-            border: 0 !important;
-            border-radius: 0 !important;
-            backdrop-filter: none !important;
-            -webkit-backdrop-filter: none !important;
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
-                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
-            box-shadow: none !important;
-            color: #E6ECF5;
-            font-family: 'VT323', monospace;
-            animation: squadModalPopFlat 0.12s steps(2) forwards;
+        #app-tray .app-icon:hover .app-bg {
+            background: rgba(255, 255, 255, 0.09) !important;
+            border-color: rgba(255, 255, 255, 0.30);
+            transform: translateY(-3px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.40);
         }
 
-        /* bevel ring: 2px inside the black outline */
-        #squad-main-modal .squad-standard-frame::before {
-            content: '';
-            position: absolute;
-            inset: 2px;
-            z-index: -1;
-            background: #4E5768;
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
-                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+        #app-tray .app-icon:active .app-bg {
+            background: rgba(255, 255, 255, 0.13) !important;
+            border-color: rgba(255, 255, 255, 0.35);
+            transform: scale(0.97);
+            box-shadow: none;
+            filter: none;
         }
 
-        /* panel fill: 4px inside, sits above the bevel, below the content */
-        #squad-main-modal .squad-standard-frame::after {
-            content: '';
-            position: absolute;
-            inset: 4px;
-            z-index: -1;
-            background: #2F3540;
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
-                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
-        }
-
-        #squad-main-modal .squad-modal-header {
-            height: 52px !important;
-            padding: 0 56px !important;
-            background: #232833 !important;
-            border-bottom: 2px solid #0E1116 !important;
-            /* top corners follow the panel's shell so the header can never
-               paint over the black ring; bottom stays square (it's interior) */
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% 100%, 0 100%);
-        }
-
-        #squad-main-modal .squad-modal-title {
-            font-family: 'VT323', monospace !important;
-            font-size: 23px !important;
-            letter-spacing: 1px !important;
-            color: #E6ECF5 !important;
-            text-shadow: 0 2px 0 #0E1116 !important;
-        }
-
-        #squad-main-modal .squad-standard-frame > div > p {
-            font-family: 'VT323', monospace !important;
-            font-size: 15px !important;
-            color: #A9B4C6 !important;
-        }
-
-        /* ---------- hub cards: same nested-shell trick, 8px steps ---------- */
-        #squad-main-modal .squad-hub-card {
-            position: relative;
-            isolation: isolate;
-            background: #0E1116 !important;
-            border: 0 !important;
-            border-radius: 0 !important;
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
-                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
-            box-shadow: none !important;
-            transition: none !important;
-        }
-
-        /* card fill: 2px inside the black ring, dither texture on the fill */
-        #squad-main-modal .squad-hub-card::before {
-            content: '';
-            position: absolute;
-            inset: 2px;
-            z-index: -1;
-            background-color: #353C49;
-            background-image: conic-gradient(rgba(255, 255, 255, 0.05) 25%, transparent 0 50%, rgba(255, 255, 255, 0.05) 0 75%, transparent 0);
-            background-size: 4px 4px;
-            clip-path: polygon(0 12px,
-                    4px 12px, 4px 8px, 8px 8px, 8px 4px, 12px 4px, 12px 0,
-                    calc(100% - 12px) 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% 12px,
-                    100% calc(100% - 12px), 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, calc(100% - 12px) 100%,
-                    12px 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
-        }
-
-        #squad-main-modal .squad-hub-card:hover {
-            transform: translate(-1px, -1px) !important;
-        }
-
-        #squad-main-modal .squad-hub-card:hover::before {
-            background-color: #3E4655;
-        }
-
-        #squad-main-modal .squad-hub-card:active {
-            transform: translate(1px, 1px) !important;
-        }
-
-        #squad-main-modal .squad-hub-card:active::before {
-            background-color: #2E3440;
-        }
-
-        #squad-main-modal .squad-hub-info h4 {
-            font-family: 'VT323', monospace !important;
-            font-size: 20px !important;
-            letter-spacing: 0.5px !important;
-            color: #E6ECF5 !important;
-        }
-
-        #squad-main-modal .squad-hub-info p {
-            font-family: 'VT323', monospace !important;
-            font-size: 14px !important;
-            color: #A9B4C6 !important;
-        }
-
-        /* ---------- close button: 4px notch, same nested shell ---------- */
-        #squad-main-modal .squad-modal-close-btn {
-            position: absolute;
-            isolation: isolate;
-            background: #0E1116 !important;
-            border: 0 !important;
-            border-radius: 0 !important;
-            clip-path: polygon(0 4px,
-                    4px 4px, 4px 0,
-                    calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
-                    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
-                    4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
-            box-shadow: none !important;
-            transition: none !important;
-        }
-
-        #squad-main-modal .squad-modal-close-btn::before {
-            content: '';
-            position: absolute;
-            inset: 2px;
-            z-index: -1;
-            background: #353C49;
-            clip-path: polygon(0 4px,
-                    4px 4px, 4px 0,
-                    calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
-                    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
-                    4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
-        }
-
-        #squad-main-modal .squad-modal-close-btn:hover::before {
-            background: #4A3540;
-        }
-
-        #squad-main-modal .squad-modal-close-btn:active {
-            transform: translate(1px, 1px) !important;
+        #app-tray .app-icon span {
+            color: rgba(255, 255, 255, 0.85);
+            font-family: 'Outfit', system-ui, sans-serif;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
         }
 
 

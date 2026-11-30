@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/demo_styles.css?v=41">
+    <link rel="stylesheet" href="css/demo_styles.css?v=33">
 </head>
 
 <body>
@@ -301,21 +301,21 @@
 
     <div id="app-tray">
         <div class="app-icon" id="app-auth">
-            <div class="app-bg" style="background: linear-gradient(135deg, #f6d365 0%, #fda085 100%);">
+            <div class="app-bg">
                 <img src="items/icons/door.png" class="pixel-icon" alt="Login">
             </div>
             <span data-i18n="hud.login">Log In</span>
         </div>
 
         <div class="app-icon" id="app-inventory">
-            <div class="app-bg" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">
+            <div class="app-bg">
                 <img src="items/icons/Bag.png" class="pixel-icon" alt="Bag">
             </div>
             <span data-i18n="hud.bag">Bag</span>
         </div>
 
         <div class="app-icon" id="app-friends">
-            <div class="app-bg" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+            <div class="app-bg">
                 <img src="items/icons/friends.png" class="pixel-icon" alt="Friends">
             </div>
             <span data-i18n="hud.friends">Friends</span>
@@ -323,22 +323,21 @@
 
 
         <div class="app-icon" id="app-battlepass">
-            <div class="app-bg" style="background: linear-gradient(135deg, #ffcc00 0%, #ff6600 100%);">
-                <img src="items/icons/argem.png" class="pixel-icon" alt="Battle Pass"
-                    style="filter: hue-rotate(45deg);">
+            <div class="app-bg">
+                <img src="items/icons/argem.png" class="pixel-icon" alt="Battle Pass">
             </div>
             <span data-i18n="hud.pass">Pass</span>
         </div>
 
         <div class="app-icon" id="open-squads-btn">
-            <div class="app-bg" style="background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%);">
+            <div class="app-bg">
                 <img src="items/icons/squads.png" class="pixel-icon" alt="Squads">
             </div>
             <span data-i18n="hud.squads">Squads</span>
         </div>
 
         <div class="app-icon" id="app-house">
-            <div class="app-bg" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <div class="app-bg">
                 <img src="items/icons/house.png" class="pixel-icon" alt="House">
             </div>
             <span data-i18n="hud.house">House</span>
@@ -346,14 +345,14 @@
 
         <div class="app-icon" id="app-updates">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%); box-shadow: 0 0 10px rgba(0, 114, 255, 0.5);">
+               >
                 <img src="items/icons/info.png" class="pixel-icon" alt="Updates">
             </div>
             <span data-i18n="hud.updates">Updates</span>
         </div>
 
         <div class="app-icon" id="app-feedback">
-            <div class="app-bg" style="background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);">
+            <div class="app-bg">
                 <img src="items/icons/Message-Three-Dots.png" class="pixel-icon" alt="Feedback">
             </div>
             <span style="color: #ff9a9e;" data-i18n="hud.feedback">Feedback</span>
@@ -373,7 +372,7 @@
 
         <div class="app-icon" id="app-argems">
             <div class="app-bg"
-                style="background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%); border: 2px solid #f1c40f; box-shadow: 0 0 10px rgba(241,196,15,0.5);">
+               >
                 <span style="font-size: 24px;"><img src="items/icons/argem.png" alt="Argem"
                         style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;"></span>
             </div>
@@ -381,7 +380,7 @@
         </div>
 
         <div class="app-icon" id="app-edit-mode" style="display: none;">
-            <div class="app-bg" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+            <div class="app-bg">
                 <img src="items/icons/edit-mode.png" class="pixel-icon" alt="Edit Mode">
             </div>
             <span data-i18n="hud.editMode">Edit Mode</span>
@@ -1181,9 +1180,6 @@
     <!-- 1. SQUAD MAIN HUB -->
     <div id="squad-main-modal"
         style="display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; justify-content: center; align-items: center; z-index: 3000;">
-        <!-- wrapper carries the drop-shadow: filter + clip-path on the SAME element
-             would clip the shadow away, so they have to live on separate elements -->
-        <div class="squad-frame-shadow">
         <div class="squad-standard-frame">
             <div class="squad-modal-header">
                 <h3 class="squad-modal-title" data-i18n="squad.title">Centro de Clanes & Squads</h3>
@@ -1229,7 +1225,6 @@
                     </div>
                 </button>
             </div>
-        </div>
         </div>
     </div>
 
@@ -3055,7 +3050,7 @@
         style="display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.8); backdrop-filter: blur(5px); justify-content: center; align-items: center; z-index: 2000;">
 
         <div
-            style="background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%); width: 800px; max-width: 95%; max-height: 90vh; border-radius: 20px; border: 2px solid rgba(241,196,15,0.3); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.5), inset 0 0 50px rgba(155,89,182,0.1);">
+           >
 
             <!-- HEADER -->
             <div
@@ -3724,7 +3719,6 @@
     <script src="js/ui_discovery.js?v=31"></script>
     <script src="js/engine_loop.js?v=87"></script>
     <script src="js/webrtc_squad.js?v=31"></script>
-    <script src="js/ui_menu.js?v=1"></script>
 
 </body>
 
