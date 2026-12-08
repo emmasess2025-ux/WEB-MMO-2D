@@ -37,12 +37,10 @@ if (closeTasksBtn) {
 document.querySelectorAll('.task-tab-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
         document.querySelectorAll('.task-tab-btn').forEach(b => {
-            b.style.borderBottom = "2px solid transparent";
-            b.style.opacity = "0.5";
+            b.classList.remove('active');
         });
-        e.target.style.borderBottom = "2px solid #2ecc71";
-        e.target.style.opacity = "1";
-        currentTaskCategory = e.target.getAttribute('data-category');
+        e.currentTarget.classList.add('active');
+        currentTaskCategory = e.currentTarget.getAttribute('data-category');
         renderTasksModal();
     });
 });
@@ -173,7 +171,7 @@ function renderTasksModal() {
                             const daysInSquad = (Date.now() - joinedTime) / (1000 * 60 * 60 * 24);
                             if (daysInSquad < 15 && !milestoneDate) {
                                 lockedByAntiCheat = true;
-                                antiCheatMsg = `⏳ Disponible en ${Math.ceil(15 - daysInSquad)} días`;
+                                antiCheatMsg = `${(typeof t === 'function') ? t('island.availableIn') : 'Disponible en'} ${Math.ceil(15 - daysInSquad)}d`;
                             }
                         }
                     }
@@ -185,68 +183,58 @@ function renderTasksModal() {
         const canClaim = (currentVal >= task.requirementValue) && !isClaimed && !lockedByAntiCheat;
 
         const card = document.createElement("div");
-        card.style.cssText = "background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 15px; display: flex; flex-direction: column; gap: 10px; transition: 0.3s;";
+        card.className = "task-card";
 
         if (isClaimed) {
-            card.style.opacity = "0.5";
-            card.style.filter = "grayscale(100%)";
-            card.style.webkitFilter = "grayscale(100%)";
+            card.classList.add("claimed");
         }
 
         let rewardDisplay = "";
         if (task.rewardType === "coins") {
-            rewardDisplay = `<span style="font-size: 16px; margin-right: 4px; vertical-align: middle;">🪙</span> <span style="color: gold; font-weight: bold;">+${task.rewardValue}</span>`;
+            rewardDisplay = `<img src="items/icons/aargon-green.png" class="task-reward-icon" alt=""><span class="task-reward-value">+${task.rewardValue}</span>`;
         } else if (task.rewardType === "bp_xp") {
-            rewardDisplay = `<span style="font-size: 16px; margin-right: 4px; vertical-align: middle;">⭐</span> <span style="color: #00ffcc; font-weight: bold;">+${task.rewardValue} BP XP</span>`;
+            rewardDisplay = `<span class="task-reward-value">+${task.rewardValue} BP XP</span>`;
         } else {
-            rewardDisplay = `<span style="color: #2ecc71; font-weight: bold;">Item: ${task.rewardValue}</span>`;
+            rewardDisplay = `<span class="task-reward-value">${task.rewardValue}</span>`;
         }
 
         if (task.bpXpReward && task.rewardType !== "bp_xp") {
-            rewardDisplay += ` | <span style="font-size: 14px; margin-left: 4px; vertical-align: middle;">⭐</span> <span style="color: #00ffcc; font-weight: bold;">+${task.bpXpReward} BP XP</span>`;
+            rewardDisplay += ` <span class="task-reward-value">+${task.bpXpReward} BP XP</span>`;
         }
+
+        const claimLabel = (typeof t === 'function') ? t('island.claim') : 'Reclamar';
+        const claimedLabel = (typeof t === 'function') ? t('island.claimed') : 'Reclamado';
+        const cooldownLabel = (typeof t === 'function') ? t('island.cooldown') : 'En enfriamiento';
 
         let btnHtml = "";
         if (isClaimed && isRepeatable) {
             if (lastClaimedTime) {
                 const expireTime = lastClaimedTime + cooldownMs;
-                btnHtml = `<button class="claim-btn task-timer" data-expire="${expireTime}" disabled style="background: transparent; color: #f1c40f; border: 1px solid #f1c40f; padding: 8px; border-radius: 5px; font-weight: bold; cursor: not-allowed; font-family: monospace; font-size: 14px; transition: 0.2s; margin-top: 5px; text-shadow: 1px 1px 0px black;">
-                            ⏳ --:--:--
-                        </button>`;
+                btnHtml = `<button class="claim-btn task-timer" data-expire="${expireTime}" disabled>--:--:--</button>`;
             } else {
-                btnHtml = `<button class="claim-btn" disabled style="background: transparent; color: #f1c40f; border: 1px solid #f1c40f; padding: 8px; border-radius: 5px; font-weight: bold; cursor: not-allowed; font-family: monospace; font-size: 14px; transition: 0.2s; margin-top: 5px; text-shadow: 1px 1px 0px black;">
-                            ⏳ En enfriamiento (Vuelve más tarde)
-                        </button>`;
+                btnHtml = `<button class="claim-btn" disabled>${cooldownLabel}</button>`;
             }
         } else if (isClaimed && !isRepeatable) {
-            btnHtml = `<button class="claim-btn" disabled style="background: #555; color: #888; border: none; padding: 8px; border-radius: 5px; font-weight: bold; cursor: not-allowed; font-family: sans-serif; transition: 0.2s; margin-top: 5px;">
-                        CLAIMED
-                    </button>`;
+            btnHtml = `<button class="claim-btn" disabled>${claimedLabel}</button>`;
         } else if (lockedByAntiCheat) {
-            btnHtml = `<button class="claim-btn" disabled style="background: transparent; color: #e74c3c; border: 1px solid #e74c3c; padding: 8px; border-radius: 5px; font-weight: bold; cursor: not-allowed; font-family: monospace; font-size: 14px; transition: 0.2s; margin-top: 5px; text-shadow: 1px 1px 0px black;">
-                        ${antiCheatMsg}
-                    </button>`;
+            btnHtml = `<button class="claim-btn locked" disabled>${antiCheatMsg}</button>`;
         } else {
-            btnHtml = `<button class="claim-btn" ${canClaim ? "" : "disabled"} style="background: ${canClaim ? "#2ecc71" : "#555"}; color: ${canClaim ? "black" : "#888"}; border: none; padding: 8px; border-radius: 5px; font-weight: bold; cursor: ${canClaim ? "pointer" : "not-allowed"}; font-family: sans-serif; transition: 0.2s; margin-top: 5px;">
-                        CLAIM REWARD
-                    </button>`;
+            btnHtml = `<button class="claim-btn ${canClaim ? "can-claim" : ""}" ${canClaim ? "" : "disabled"}>${claimLabel}</button>`;
         }
 
         card.innerHTML = `
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                        <div>
-                            <div style="color: white; font-weight: bold; font-family: sans-serif; font-size: 14px;">${task.title}</div>
-                            <div style="color: #aaa; font-family: sans-serif; font-size: 11px; margin-top: 4px;">${task.description}</div>
+                    <div class="task-card-top">
+                        <div class="task-card-info">
+                            <div class="task-card-title">${task.title}</div>
+                            <div class="task-card-desc">${task.description}</div>
                         </div>
-                        <div style="text-align: right; background: rgba(0,0,0,0.5); padding: 4px 8px; border-radius: 5px;">
-                            ${rewardDisplay}
-                        </div>
+                        <div class="task-card-reward">${rewardDisplay}</div>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <div style="flex-grow: 1; background: rgba(0,0,0,0.5); height: 8px; border-radius: 4px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1);">
-                            <div style="background: ${canClaim ? "#2ecc71" : "#3498db"}; width: ${progressPercent}%; height: 100%; transition: width 0.3s;"></div>
+                    <div class="task-card-progress-row">
+                        <div class="task-progress">
+                            <div class="task-progress-fill" style="width: ${progressPercent}%;"></div>
                         </div>
-                        <div style="color: white; font-size: 10px; font-weight: bold; min-width: 40px; text-align: right;">${Math.min(currentVal, task.requirementValue)} / ${task.requirementValue}</div>
+                        <div class="task-progress-label">${Math.min(currentVal, task.requirementValue)} / ${task.requirementValue}</div>
                     </div>
                     ${btnHtml}
                 `;
@@ -254,8 +242,7 @@ function renderTasksModal() {
         if (canClaim) {
             const btn = card.querySelector(".claim-btn");
             btn.addEventListener("click", (e) => {
-                e.target.innerText = "Procesando...";
-                e.target.style.background = "#f1c40f";
+                e.target.innerText = (typeof t === 'function') ? t('island.claiming') : 'Procesando...';
                 e.target.disabled = true;
                 if (typeof ws !== 'undefined' && ws.readyState === WebSocket.OPEN) {
                     ws.send(MessagePack.encode({ type: "claim_task", taskId: taskId }));
@@ -288,8 +275,19 @@ function updateTaskTimers() {
             const hours = Math.floor(totalSeconds / 3600).toString().padStart(2, "0");
             const minutes = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, "0");
             const seconds = (totalSeconds % 60).toString().padStart(2, "0");
-            timerEl.innerText = `⏳ Disponible en ${hours}:${minutes}:${seconds}`;
+            timerEl.innerText = `${(typeof t === 'function') ? t('island.availableIn') : 'Disponible en'} ${hours}:${minutes}:${seconds}`;
         }
     });
 }
 window.updateTaskTimers = updateTaskTimers;
+
+// Re-render open achievements modal when language changes.
+if (typeof window.setLang === 'function' && !window.setLang.__tasksI18nHooked) {
+    const previousTasksSetLang = window.setLang;
+    window.setLang = function () {
+        const result = previousTasksSetLang.apply(this, arguments);
+        if (tasksModal && tasksModal.style.display === 'flex') renderTasksModal();
+        return result;
+    };
+    window.setLang.__tasksI18nHooked = true;
+}

@@ -1,4 +1,4 @@
-﻿let pickingMode = 'body';
+let pickingMode = 'body';
 
 window.showGaniGizmos = true;
 setTimeout(() => {
@@ -11,11 +11,11 @@ setTimeout(() => {
     }
 }, 500);
 
-// --- LÃ“GICA DE LA APP SKELETON (SKEL) ---
+// --- LÓGICA DE LA APP SKELETON (SKEL) ---
 const appSkelIcon = document.getElementById('app-skel');
 if (appSkelIcon) {
     appSkelIcon.addEventListener('click', () => {
-        // 2. Abre el editor y actualiza la previsualizaciÃ³n
+        // 2. Abre el editor y actualiza la previsualización
         document.getElementById('skeleton-editor').style.display = 'flex';
                 updateSkelPreview();
     });
@@ -24,13 +24,11 @@ const closeSkelBtn = document.querySelector('#skel-drag-handle button');
 if (closeSkelBtn) {
     closeSkelBtn.onclick = () => {
         document.getElementById('skeleton-editor').style.display = 'none';
-        restoreTrayAfterModal(); // ðŸŒŸ MAGIA
+        restoreTrayAfterModal(); // 🌟 MAGIA
     };
 }
 
 // --- MOTOR GANI (BODY, WEAPON, MELEE) ---
-const skelCanvas = document.getElementById('edit-preview-canvas');
-const skelCtx = skelCanvas ? skelCanvas.getContext('2d') : null;
 let draggingAnchor = null;
 let currentGaniTab = 'body'; // Puede ser 'body', 'weapon' o 'melee'
 let isPreviewSwinging = false;
@@ -38,17 +36,17 @@ let previewSwingStart = 0;
 // --- VARIABLES DEL SPRITE PICKER ---
 let isPickingAccessory = false; // false = Mano (Cuerpo), true = Accesorio (Arma)
 
-// LÃ³gica del botÃ³n Toggle
+// Lógica del botón Toggle
 const btnToggleSheet = document.getElementById('btn-toggle-sheet');
 if (btnToggleSheet) {
     btnToggleSheet.onclick = () => {
         isPickingAccessory = !isPickingAccessory;
-        btnToggleSheet.innerText = isPickingAccessory ? "ðŸ¦´ Ver Hoja de Cuerpo" : "âš”ï¸ Ver Hoja de Arma";
+        btnToggleSheet.innerText = isPickingAccessory ? "🦴 Ver Hoja de Cuerpo" : "⚔️ Ver Hoja de Arma";
         drawSpriteSheetGrid();
     };
 }
 
-// 1. DIBUJAR LA CUADRÃCULA (INTELIGENTE)
+// 1. DIBUJAR LA CUADRÍCULA (INTELIGENTE)
 
 setTimeout(() => {
     const btnBody = document.getElementById('btn-sheet-body');
@@ -72,7 +70,6 @@ setTimeout(() => {
 function drawSpriteSheetGrid() {
     const ssCanvas = document.getElementById('spritesheet-canvas');
     if (!ssCanvas) return;
-    const ctx = ssCanvas.getContext('2d');
     const wId = player.equippedWeapon;
 
     let activeImg = bodyImg;
@@ -92,16 +89,7 @@ function drawSpriteSheetGrid() {
     ssCanvas.width = activeImg.width * zoom;
     ssCanvas.height = activeImg.height * zoom;
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(activeImg, 0, 0, ssCanvas.width, ssCanvas.height);
-
     const tileSize = 16 * zoom;
-
-    // Dibujar la malla (Grid)
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= ssCanvas.width; x += tileSize) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ssCanvas.height); ctx.stroke(); }
-    for (let y = 0; y <= ssCanvas.height; y += tileSize) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(ssCanvas.width, y); ctx.stroke(); }
 
     // Resaltar el recuadro correcto
     let selX = 0, selY = 0;
@@ -116,10 +104,16 @@ function drawSpriteSheetGrid() {
         }
     }
 
-    ctx.strokeStyle = "#e67e22"; ctx.lineWidth = 3;
-    ctx.strokeRect(selX, selY, tileSize, tileSize);
-    ctx.fillStyle = "rgba(230, 126, 34, 0.3)";
-    ctx.fillRect(selX, selY, tileSize, tileSize);
+    if (window.AargonPixiEditorUI && window.AargonPixiEditorUI.drawSpritesheet) {
+        window.AargonPixiEditorUI.drawSpritesheet(
+            ssCanvas,
+            activeImg,
+            tileSize,
+            selX,
+            selY,
+            tileSize
+        );
+    }
 }
 
 // 2. GUARDAR EL CLIC EN LA BASE DE DATOS LOCAL
@@ -143,23 +137,32 @@ if (ssCanvasEl) {
             weaponsDB[wId].dirStats[currentEditDir].wTileX = gridX;
             weaponsDB[wId].dirStats[currentEditDir].wTileY = gridY;
         } else {
-            weaponsDB[wId].dirStats[currentEditDir].tX = gridX;
-            weaponsDB[wId].dirStats[currentEditDir].tY = gridY;
+            const state = document.getElementById('edit-skel-state').value || 'idle';
+            const frame = parseInt(document.getElementById('edit-skel-frame').value) || 0;
+            const d = weaponsDB[wId].dirStats[currentEditDir];
+            if (!d.animFrames) d.animFrames = {};
+            if (!d.animFrames[state]) d.animFrames[state] = {};
+            if (!d.animFrames[state][frame]) d.animFrames[state][frame] = {};
+            d.animFrames[state][frame].tX = gridX;
+            d.animFrames[state][frame].tY = gridY;
         }
 
         drawSpriteSheetGrid();
         updateSkelPreview();
+        if (window.AargonAnimTimeline) window.AargonAnimTimeline.refresh();
     });
 }
 
-// FunciÃ³n auxiliar para cambiar UI
+// Función auxiliar para cambiar UI
 function switchGaniTab(tab, color, title, instructions) {
     currentGaniTab = tab;
-    document.getElementById('tab-skel-body').style.background = tab === 'body' ? '#9b59b6' : 'rgba(0,0,0,0.5)';
-    document.getElementById('tab-skel-body').style.color = tab === 'body' ? 'white' : '#aaa';
-    
-    document.getElementById('tab-skel-melee').style.background = tab === 'melee' ? '#e67e22' : 'rgba(0,0,0,0.5)';
-    document.getElementById('tab-skel-melee').style.color = tab === 'melee' ? 'white' : '#aaa';
+    [['tab-skel-body', 'body'], ['tab-skel-melee', 'melee'], ['tab-skel-mount', 'mount']].forEach(([id, name]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('active', tab === name);
+        el.style.background = '';
+        el.style.color = '';
+    });
 
     document.getElementById('skel-anim-controls').style.display = tab === 'body' ? 'flex' : 'none';
       const bodyCtrls = document.getElementById('skel-body-controls');
@@ -172,28 +175,29 @@ function switchGaniTab(tab, color, title, instructions) {
 
 
     
-    document.getElementById('save-skel-btn').innerText = title;
-    document.getElementById('save-skel-btn').style.background = color;
-    document.getElementById('save-skel-btn').style.boxShadow = `0 4px 0 ${color}`;
+    const _saveSkelBtn = document.getElementById('save-skel-btn');
+    _saveSkelBtn.innerText = title;
+    _saveSkelBtn.style.background = '';
+    _saveSkelBtn.style.boxShadow = '';
 
-    // Cargar datos al entrar a la pestaÃ±a Melee
+    // Cargar datos al entrar a la pestaña Melee
     if (tab === 'melee') {
         const wId = player.equippedWeapon;
         const stats = weaponsDB[wId];
 
-        // --- MOSTRAR/OCULTAR BOTÃ“N DE HOJA DE ARMA ---
+        // --- MOSTRAR/OCULTAR BOTÓN DE HOJA DE ARMA ---
         
 
-        // Si es melee, cargamos los datos basados en la direcciÃ³n actual
+        // Si es melee, cargamos los datos basados en la dirección actual
         loadMeleeSlidersForDirection(player.frameY);
     }
-    // ðŸ‘‡ AÃ‘ADE ESTO: Para que dibuje la cuadrÃ­cula grande del cuerpo
+    // 👇 AÑADE ESTO: Para que dibuje la cuadrícula grande del cuerpo
     if (tab === 'body') {
         setTimeout(drawSpriteSheetGrid, 50); // El setTimeout le da tiempo al HTML de abrirse
     }
     updateSkelPreview();
 }
-// Ocultar o mostrar el botÃ³n Toggle de la hoja de sprites
+// Ocultar o mostrar el botón Toggle de la hoja de sprites
 
 document.getElementById('tab-skel-body').onclick = () => switchGaniTab('body', '#9b59b6', 'Guardar Esqueleto', "Ajusta los sliders base.");
 document.getElementById('tab-skel-melee').onclick = () => switchGaniTab('melee', '#e67e22', 'Guardar Arma', "Ajusta pivote, hitbox y rotaciones.");
@@ -202,7 +206,7 @@ document.getElementById('tab-skel-mount').onclick = () => switchGaniTab('mount',
 const sliders = [
     'sl-hitx', 'sl-hity', 'sl-hitrot', 'sl-hitlen', 'sl-hitwid',
     'sl-wz', 'sl-wx', 'sl-wy', 'sl-wrot', 'sl-wswg',
-    'sl-hz', 'sl-hx', 'sl-hy', 'sl-hrot',
+    'sl-hz', 'sl-hx', 'sl-hy', 'sl-hrot', 'sl-tx', 'sl-ty', 'sl-boby',
     'sl-az', 'sl-ax', 'sl-ay', 'sl-arot',
     'sl-kb', 'sl-bullet-kb', 'sl-freeze',
     'sl-pivotx', 'sl-pivoty', 'sl-basex', 'sl-basey', 'sl-pY', 'sl-mY', 'sl-pX'
@@ -233,24 +237,51 @@ sliders.forEach(id => {
             if (!weaponsDB[wId].dirStats[currentEditDir]) weaponsDB[wId].dirStats[currentEditDir] = {};
             const d = weaponsDB[wId].dirStats[currentEditDir];
             const numVal = parseInt(val) || 0;
+            const state = document.getElementById('edit-skel-state').value || 'idle';
+            const frame = parseInt(document.getElementById('edit-skel-frame').value) || 0;
+            const isFrameField = (
+                id === 'sl-wx' || id === 'sl-wy' || id === 'sl-wrot' || id === 'sl-wz'
+                || id === 'sl-hx' || id === 'sl-hy' || id === 'sl-hrot' || id === 'sl-hz'
+                || id === 'sl-tx' || id === 'sl-ty'
+                || id === 'sl-ax' || id === 'sl-ay' || id === 'sl-arot' || id === 'sl-az'
+                || id === 'sl-hitx' || id === 'sl-hity' || id === 'sl-hitrot'
+                || id === 'sl-hitlen' || id === 'sl-hitwid'
+                || id === 'sl-boby'
+            );
+            let frameD = null;
 
-            if (id === 'sl-hitx') d.hitX = numVal; if (id === 'sl-hity') d.hitY = numVal;
-            if (id === 'sl-hitrot') d.hitRot = numVal; if (id === 'sl-hitlen') d.hitLen = numVal; if (id === 'sl-hitwid') d.hitWid = numVal;
-            if (id === 'sl-wz') d.wZ = numVal; if (id === 'sl-wx') d.wX = numVal; if (id === 'sl-wy') d.wY = numVal;
-            if (id === 'sl-wrot') d.wRot = numVal; if (id === 'sl-wswg') d.wSwg = numVal;
-            if (id === 'sl-hz') d.hZ = numVal; if (id === 'sl-hx') d.hX = numVal; if (id === 'sl-hy') d.hY = numVal; if (id === 'sl-hrot') d.hRot = numVal;
-            if (id === 'sl-az') d.aZ = numVal; if (id === 'sl-ax') d.aX = numVal; if (id === 'sl-ay') d.aY = numVal; if (id === 'sl-arot') d.aRot = numVal;
+            if (isFrameField) {
+                if (!d.animFrames) d.animFrames = {};
+                if (!d.animFrames[state]) d.animFrames[state] = {};
+                if (!d.animFrames[state][frame]) d.animFrames[state][frame] = {};
+                frameD = d.animFrames[state][frame];
+            }
+            const target = frameD || d;
+
+            if (id === 'sl-hitx') target.hitX = numVal; if (id === 'sl-hity') target.hitY = numVal;
+            if (id === 'sl-hitrot') target.hitRot = numVal; if (id === 'sl-hitlen') target.hitLen = numVal; if (id === 'sl-hitwid') target.hitWid = numVal;
+            if (id === 'sl-wz') target.wZ = numVal;
+            if (id === 'sl-wx') target.wX = numVal; if (id === 'sl-wy') target.wY = numVal;
+            if (id === 'sl-wrot') target.wRot = numVal; if (id === 'sl-wswg') d.wSwg = numVal;
+            if (id === 'sl-hz') target.hZ = numVal;
+            if (id === 'sl-hx') target.hX = numVal; if (id === 'sl-hy') target.hY = numVal; if (id === 'sl-hrot') target.hRot = numVal;
+            if (id === 'sl-tx') target.tX = numVal; if (id === 'sl-ty') target.tY = numVal;
+            if (id === 'sl-boby') target.bobY = numVal;
+            if (id === 'sl-az') target.aZ = numVal; if (id === 'sl-ax') target.aX = numVal; if (id === 'sl-ay') target.aY = numVal; if (id === 'sl-arot') target.aRot = numVal;
             if (id === 'sl-kb') d.kb = numVal;
             
             // PIVOTE GLOBAL DEL ARMA (No depende de la direccin)
             if (id === 'sl-pivotx') weaponsDB[wId].pivotX = numVal;
             if (id === 'sl-pivoty') weaponsDB[wId].pivotY = numVal;
 
-            // ANCLAJE BASE DEL CUERPO (Depende del State, Dir y Frame de la UI)
+            // ANCLAJE BASE DEL CUERPO (Depende del bodyState/bodyFrame del clip)
             if (id === 'sl-basex' || id === 'sl-basey') {
                 const state = document.getElementById('edit-skel-state').value || 'idle';
                 const frame = parseInt(document.getElementById('edit-skel-frame').value) || 0;
-                const fKey = getFrameKey(state, currentEditDir, frame);
+                const clip = window.getAnimClip ? window.getAnimClip(state) : { bodyState: state, bodyFrame: 'follow' };
+                const bodyState = clip.bodyState || state;
+                const bodyFrame = clip.bodyFrame === 'follow' ? frame : (Number(clip.bodyFrame) || 0);
+                const fKey = getFrameKey(bodyState, currentEditDir, bodyFrame);
                 if (!SKELETON_DATA.anchors[fKey]) SKELETON_DATA.anchors[fKey] = { handR: [12, 12], head: [0,0] };
                 
                 if (id === 'sl-basex') SKELETON_DATA.anchors[fKey].handR[0] = numVal;
@@ -277,13 +308,24 @@ function updateMeleeLabels() {
     document.getElementById('val-arot').innerText = document.getElementById('sl-arot').value;
 }
 
-// 3. RECARGAR SLIDERS Y ACTUALIZAR ETIQUETA DE DIRECCIÃ“N
+// 3. RECARGAR SLIDERS Y ACTUALIZAR ETIQUETA DE DIRECCIÓN
 let currentEditDir = 0;
 let lastAutoSyncDir = -1;
+
+window.skelDirLocked = false;
+window.setSkelEditDir = function (dir) {
+    dir = Number(dir) || 0;
+    currentEditDir = dir;
+    lastAutoSyncDir = dir;
+    const sel = document.getElementById('edit-skel-dir');
+    if (sel) sel.value = String(dir);
+    if (typeof updateSkelPreview === 'function') updateSkelPreview();
+};
 
 setInterval(() => {
     const editor = document.getElementById('skeleton-editor');
     if (editor && editor.style.display !== 'none') {
+        if (window.skelDirLocked) return;
         if (currentGaniTab === 'melee' || currentGaniTab === 'weapon' || currentGaniTab === 'mount') {
             const realDir = player.frameY;
             if (realDir !== lastAutoSyncDir) {
@@ -330,16 +372,21 @@ function loadMountSlidersForDirection(dir) {
 
 function loadMeleeSlidersForDirection(dir) {
     currentEditDir = dir;
-    // ðŸ›‘ EL FIX: Nuevo orden de los textos en el editor
+    // 🛑 EL FIX: Nuevo orden de los textos en el editor
     const dirNames = { 0: "ABAJO (0)", 1: "IZQUIERDA (1)", 2: "DERECHA (2)", 3: "ARRIBA (3)" };
     const dirIndicator = document.getElementById('dir-indicator');
     if (dirIndicator) dirIndicator.innerText = `Modificando: ${dirNames[dir]}`;
 
     const wId = player.equippedWeapon;
     if (wId !== "none" && weaponsDB[wId] && weaponsDB[wId].dirStats) {
-        const d = weaponsDB[wId].dirStats[dir] || weaponsDB[wId].dirStats[0] || {};
+        const state = document.getElementById('edit-skel-state').value || 'idle';
+        const frame = parseInt(document.getElementById('edit-skel-frame').value) || 0;
+        const baseStats = weaponsDB[wId].dirStats[dir] || weaponsDB[wId].dirStats[0] || {};
+        const d = window.getWeaponFrameStats
+            ? window.getWeaponFrameStats(wId, state, dir, frame, baseStats)
+            : baseStats;
 
-        // ðŸ›‘ EL ESCUDO ANTI-CRASH ðŸ›‘
+        // 🛑 EL ESCUDO ANTI-CRASH 🛑
         const setVal = (id, val) => {
             const slider = document.getElementById('sl-' + id);
             const label = document.getElementById('val-' + id);
@@ -352,6 +399,8 @@ function loadMeleeSlidersForDirection(dir) {
 
         setVal('wz', d.wZ !== undefined ? d.wZ : 1); setVal('wx', d.wX || 0); setVal('wy', d.wY || 0); setVal('wrot', d.wRot || 0); setVal('wswg', d.wSwg || 90);
         setVal('hz', d.hZ !== undefined ? d.hZ : 1); setVal('hx', d.hX || 0); setVal('hy', d.hY || 0); setVal('hrot', d.hRot || 0);
+        setVal('tx', d.tX !== undefined ? d.tX : 13); setVal('ty', d.tY !== undefined ? d.tY : 0);
+        setVal('boby', d.bobY || 0);
         setVal('az', d.aZ !== undefined ? d.aZ : 1); setVal('ax', d.aX || 0); setVal('ay', d.aY || 0); setVal('arot', d.aRot || 0);
         setVal('kb', d.kb || 0);
         setVal('bullet-kb', d.bulletKb || 0);
@@ -361,10 +410,11 @@ function loadMeleeSlidersForDirection(dir) {
         setVal('pivotx', weaponsDB[wId].pivotX || 0);
         setVal('pivoty', weaponsDB[wId].pivotY || 0);
         
-        // ANCLAJE BASE (Lee del state/frame seleccionado)
-        const state = document.getElementById('edit-skel-state').value || 'idle';
-        const frame = parseInt(document.getElementById('edit-skel-frame').value) || 0;
-        const fKey = getFrameKey(state, dir, frame);
+        // ANCLAJE BASE (usa el bodyState/bodyFrame del clip)
+        const clip = window.getAnimClip ? window.getAnimClip(state) : { bodyState: state, bodyFrame: 'follow' };
+        const bodyState = clip.bodyState || state;
+        const bodyFrame = clip.bodyFrame === 'follow' ? frame : (Number(clip.bodyFrame) || 0);
+        const fKey = getFrameKey(bodyState, dir, bodyFrame);
         const anchors = SKELETON_DATA.anchors[fKey] || { handR: [12, 12], head: [0,0] };
         setVal('basex', anchors.handR[0]);
         setVal('basey', anchors.handR[1]);
@@ -382,8 +432,8 @@ function loadMeleeSlidersForDirection(dir) {
     }
 }
 
-// --- BOTÃ“N DE PROBAR ANIMACIÃ“N INTELIGENTE ---
-// ðŸ›‘ EL FIX: Usar el nombre original de tu botÃ³n (btn-preview-swing)
+// --- BOTÓN DE PROBAR ANIMACIÓN INTELIGENTE ---
+// 🛑 EL FIX: Usar el nombre original de tu botón (btn-preview-swing)
 document.getElementById('btn-preview-swing').onclick = () => {
     const wId = player.equippedWeapon;
     if (wId !== "none" && weaponsDB[wId]) {
@@ -412,20 +462,13 @@ function animatePreview() {
         updateSkelPreview(); // Reset a postura normal
     }
 }
-// ðŸ’¥ VARIABLES GLOBALES PARA EL PREVIEW DE ANIMACIONES ðŸ’¥
+// 💥 VARIABLES GLOBALES PARA EL PREVIEW DE ANIMACIONES 💥
 let testAnimPlaying = false;
 let testAnimStart = 0;
 
 function updateSkelPreview() {
     loadMeleeSlidersForDirection(currentEditDir);
 }
-
-function drawGizmo(x, y, color) {
-    skelCtx.fillStyle = color;
-    skelCtx.beginPath(); skelCtx.arc(x, y, 6, 0, Math.PI * 2); skelCtx.fill();
-    skelCtx.strokeStyle = "white"; skelCtx.stroke();
-}
-
 
 // --- NUEVA LÓGICA DE ARRASTRE Y MINIMIZAR PARA EL SKEL EDITOR ---
 const skelModal = document.getElementById('skeleton-editor');
@@ -501,13 +544,13 @@ setTimeout(() => {
             if (rightPanel.style.display === 'none') {
                 rightPanel.style.display = 'flex';
                 modal.style.width = '750px';
-                btnExpand.innerText = '◀'; // Left arrow
+                btnExpand.innerText = '?'; // Left arrow
                 btnExpand.title = 'Ocultar Hoja de Sprites';
                 drawSpriteSheetGrid();
             } else {
                 rightPanel.style.display = 'none';
                 modal.style.width = '350px';
-                btnExpand.innerText = '▶'; // Right arrow
+                btnExpand.innerText = '?'; // Right arrow
                 btnExpand.title = 'Ver Hoja de Sprites';
             }
         };
@@ -572,3 +615,257 @@ if (skelDragHandle && skelModal) {
         skelDragHandle.releasePointerCapture(e.pointerId);
     });
 }
+
+// =========================================================
+// Editor tools: strip emojis from all labels/options/buttons
+// =========================================================
+(function initEditorEmojiCleaner() {
+    const EDITOR_ROOTS = [
+        'editor-toolbar', 'zone-filter-toolbar', 'coord-helper',
+        'tile-palette', 'tile-inspector', 'skeleton-editor', 'prefabs-modal', 'create-zone-modal', 'editor-shortcuts-modal'
+    ];
+
+    function cleanTextNode(node) {
+        if (!node || node.nodeType !== 3) return;
+        const value = node.nodeValue;
+        if (!value) return;
+        let cleaned;
+        try {
+            cleaned = value.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, '');
+        } catch (e) {
+            cleaned = value.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, '');
+        }
+        cleaned = cleaned.replace(/ {2,}/g, ' ');
+        if (cleaned !== value) node.nodeValue = cleaned;
+    }
+
+    function cleanRoot(root) {
+        if (!root) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        const nodes = [];
+        let node;
+        while ((node = walker.nextNode())) nodes.push(node);
+        nodes.forEach(cleanTextNode);
+    }
+
+    const scheduled = new Set();
+    function schedule(root) {
+        if (!root || scheduled.has(root)) return;
+        scheduled.add(root);
+        setTimeout(() => {
+            scheduled.delete(root);
+            cleanRoot(root);
+        }, 0);
+    }
+
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            const target = mutation.target;
+            EDITOR_ROOTS.forEach((id) => {
+                const root = document.getElementById(id);
+                if (root && root.contains(target)) schedule(root);
+            });
+        });
+    });
+
+    EDITOR_ROOTS.forEach((id) => {
+        const root = document.getElementById(id);
+        if (!root) return;
+        cleanRoot(root);
+        observer.observe(root, { childList: true, subtree: true, characterData: true });
+    });
+
+    window.cleanEditorEmojis = () => {
+        EDITOR_ROOTS.forEach((id) => cleanRoot(document.getElementById(id)));
+    };
+})();
+// =========================================================
+// Editor tools: EN/ES labels (text, placeholders, titles)
+// =========================================================
+(function initEditorI18n() {
+    const T = [
+        ['Undo', 'Deshacer'],
+        ['Redo', 'Rehacer'],
+        ['Paint', 'Pintar'],
+        ['Fill', 'Rellenar'],
+        ['Select', 'Seleccionar'],
+        ['Erase', 'Borrar'],
+        ['Collisions', 'Colisiones'],
+        ['Logic', 'Lógica'], ['Logic:', 'Lógica:'],
+        ['Grid', 'Cuadrícula'],
+        ['View Zones', 'Ver Zonas'],
+        ['Create Zone', 'Crear Zona'],
+        ['My Pos', 'Mi pos'],
+        ['Filters', 'Filtros'], ['Filters:', 'Filtros:'],
+        ['All', 'Todo'],
+        ['NPC Zone', 'Zona NPC'],
+        ['Junkyard', 'Basurero'],
+        ['Safe Zone', 'Zona Segura'],
+        ['Excavation Zone', 'zona de excavacion'],
+        ['Interior (No Rain)', 'Interior (Sin Lluvia)'],
+        ['Tile Picker', 'Selector de Tiles'],
+        ['Properties', 'Propiedades'],
+        ['Copy', 'Copiar'],
+        ['Delete', 'Eliminar'],
+        ['Solid', 'Sólido'],
+        ['Sit', 'Sentarse'],
+        ['Swim', 'Nadar'],
+        ['Click (Action)', 'Clic (Acción)'],
+        ['Normal (Empty)', 'Normal (Vacío)'],
+        ['Door (TP)', 'Puerta (TP)'],
+        ['Shop', 'Tienda'],
+        ['Capture Base (Turf War)', 'Base de Captura (Turf War)'],
+        ['The Junkyard (Sell)', 'El Yonke (Vender)'],
+        ['Jewelry (Metals)', 'Joyería (Metales)'],
+        ['NPC (Message)', 'NPC (Mensaje)'],
+        ['Aargon Discovery', 'Aargon Discovery'],
+        ['Global Prison (Jail)', 'Prisión Global (Jail)'],
+        ['UGC Script (Studio)', 'Script UGC (Studio)'],
+        ['Room Name', 'Nombre de sala'],
+        ['Sparring (Combat)', 'Sparring (Combat)'],
+        ['Soccer', 'Fútbol'],
+        ['Battle Royale', 'Battle Royale'],
+        ['Ranked Match', 'Partida Ranked'],
+        ['Float', 'Flotar'],
+        ['Save', 'Guardar'],
+        ['Rotate', 'Rotar'],
+        ['Rotation', 'Rotación'],
+        ['Copy L', 'Copiar L'],
+        ['Copy Below', 'Copiar Abajo'],
+        ['Copy Above', 'Copiar Arriba'],
+        ['Copy ALL', 'Copiar Todo'],
+        ['Del L', 'Borrar L'],
+        ['Del Below', 'Borrar Abajo'],
+        ['Del Above', 'Borrar Arriba'],
+        ['Del ALL', 'Borrar Todo'],
+        ['Body', 'Cuerpo'],
+        ['Weapon Config', 'Config Arma'],
+        ['Mounts', 'Monturas'],
+        ['Test Animation', 'Probar Animación'],
+        ['Save Skeleton', 'Guardar Esqueleto'],
+        ['Save Weapon', 'Guardar Arma'],
+        ['Save Mount', 'Guardar Montura'],
+        ['Hand (Body)', 'Mano (Cuerpo)'],
+        ['Attachment', 'Accesorio'],
+        ['Blueprint Library', 'Biblioteca de Planos'],
+        ['Save Selection', 'Guardar Selección'],
+        ['Name (e.g., Big House)', 'Nombre (Ej: Casa Grande)'],
+        ['NPC message...', 'Mensaje del NPC...'],
+        ['Name', 'Nombre'],
+        ['Row', 'Fila'],
+        ['Width (W)', 'Ancho (W)'],
+        ['Height (H)', 'Alto (H)'],
+        ['Search categories (e.g., \'weapons\', \'walls\')...', 'Buscar categorías (ej. \'armas\', \'muros\')...'],
+        ['Zone Name', 'Nombre de la Zona'],
+        ['Zone Type', 'Tipo de Zona'],
+        ['Junkyard / Scrap', 'Basurero / Chatarra'],
+        ['Excavation Zone', 'Zona de Excavación'],
+        ['Turf (Clan Respawn)', 'Turf (Respawn Clan)'],
+        ['Interior / Roof', 'Interior / Techo'],
+        ['Use My Current Position', 'Usar Mi Posición Actual'],
+        ['Create Zone', 'Crear Zona'],
+        ['Area: 0 x 0 blocks', 'Área: 0 x 0 bloques'],
+        ['No PvP damage / Peace and protection zone for players.', 'Sin daño PvP / Zona de paz y protección para jugadores.'],
+        ['Editor Shortcuts', 'Atajos del Editor'],
+        ['Current State', 'Estado actual'],
+        ['History', 'Historial'],
+        ['Tools', 'Herramientas'],
+        ['Layers & overlays', 'Capas y overlays'],
+        ['Actions', 'Acciones'],
+        ['Toggle grid', 'Mostrar/ocultar cuadrícula'],
+        ['Toggle collisions', 'Mostrar/ocultar colisiones'],
+        ['Toggle logic', 'Mostrar/ocultar lógica'],
+        ['Previous layer', 'Capa anterior'],
+        ['Next layer', 'Capa siguiente'],
+        ['Rotate selection', 'Rotar selección'],
+        ['Open this help', 'Abrir esta ayuda'],
+        ['Copy tile under cursor', 'Copiar tile bajo el cursor'],
+        ['Copy active layer (selection)', 'Copiar capa activa (selección)'],
+        ['Close help / modal', 'Cerrar ayuda / modal'],
+        ['Eraser', 'Borrador'],
+        ['Editor shortcuts', 'Atajos del editor'],
+        ['Create New Zone', 'Crear Nueva Zona'],
+        ['Spawn Coordinates (Tiles)', 'Coordenadas de Spawn (Tiles)'],
+        ['e.g. Safezone Central, West Mine, Junkyard...', 'Ej. Safezone Central, Mina Oeste, Basurero...'],
+    ];
+
+    const ROOTS = [
+        'editor-toolbar', 'zone-filter-toolbar', 'coord-helper',
+        'tile-palette', 'tile-inspector', 'skeleton-editor', 'prefabs-modal', 'create-zone-modal', 'editor-shortcuts-modal'
+    ];
+
+    function currentLang() {
+        try {
+            if (window.I18N && window.I18N.lang) return window.I18N.lang;
+            return localStorage.getItem('lang') || 'en';
+        } catch (e) { return 'en'; }
+    }
+
+    function translateValue(value) {
+        const core = String(value || '').trim();
+        if (!core) return value;
+        const entry = T.find(([en, es]) => en === core || es === core);
+        if (!entry) return value;
+        const target = currentLang() === 'es' ? entry[1] : entry[0];
+        if (!target || target === core) return value;
+        const start = value.indexOf(core);
+        return value.slice(0, start) + target + value.slice(start + core.length);
+    }
+
+    function translateRoot(root) {
+        if (!root) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        const nodes = [];
+        let node;
+        while ((node = walker.nextNode())) nodes.push(node);
+        nodes.forEach((textNode) => {
+            const next = translateValue(textNode.nodeValue);
+            if (next !== textNode.nodeValue) textNode.nodeValue = next;
+        });
+        root.querySelectorAll('[placeholder]').forEach((el) => {
+            el.placeholder = translateValue(el.placeholder);
+        });
+        root.querySelectorAll('[title]').forEach((el) => {
+            el.title = translateValue(el.title);
+        });
+    }
+
+    function runAll() {
+        ROOTS.forEach((id) => translateRoot(document.getElementById(id)));
+    }
+
+    if (typeof window.setLang === 'function' && !window.setLang.__editorI18nHooked) {
+        const previousSetLang = window.setLang;
+        window.setLang = function () {
+            const result = previousSetLang.apply(this, arguments);
+            runAll();
+            return result;
+        };
+        window.setLang.__editorI18nHooked = true;
+    }
+
+    const scheduled = new Set();
+    function schedule(root) {
+        if (!root || scheduled.has(root)) return;
+        scheduled.add(root);
+        setTimeout(() => { scheduled.delete(root); translateRoot(root); }, 0);
+    }
+
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            ROOTS.forEach((id) => {
+                const root = document.getElementById(id);
+                if (root && root.contains(mutation.target)) schedule(root);
+            });
+        });
+    });
+
+    ROOTS.forEach((id) => {
+        const root = document.getElementById(id);
+        if (!root) return;
+        translateRoot(root);
+        observer.observe(root, { childList: true, subtree: true, characterData: true });
+    });
+
+    window.translateEditorTools = runAll;
+})();

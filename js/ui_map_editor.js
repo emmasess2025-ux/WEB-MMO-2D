@@ -179,54 +179,63 @@ const worldSelectBtn = document.getElementById('world-select-btn');
 const inspectCopyBtn = document.getElementById('inspect-copy-btn');
 
 function clearModes() {
-    worldPaintBtn.style.background = 'rgba(255,255,255,0.1)';
-    if (worldFillBtn) worldFillBtn.style.background = 'rgba(255,255,255,0.1)';
-    worldSelectBtn.style.background = 'rgba(255,255,255,0.1)';
+    [worldPaintBtn, worldFillBtn, worldSelectBtn, eraserBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.classList.remove('active');
+        btn.style.background = '';
+        btn.style.borderColor = '';
+    });
     tileInspector.style.display = 'none';
     mapSelectionBox = null;
     if (selectedTileId === -1) {
         selectedTileId = selectedGrid.tiles[0][0] !== undefined ? selectedGrid.tiles[0][0] : 0;
-        eraserBtn.style.borderColor = "transparent";
     }
 }
 
 worldPaintBtn.onclick = () => {
     clearModes();
     worldMode = 'paint';
-    worldPaintBtn.style.background = '#27ae60';
+    worldPaintBtn.classList.add('active');
 };
 
 if (worldFillBtn) {
     worldFillBtn.onclick = () => {
         clearModes();
         worldMode = 'fill';
-        worldFillBtn.style.background = '#3498db'; // Blue
+        worldFillBtn.classList.add('active');
     };
 }
 
 worldSelectBtn.onclick = () => {
     clearModes();
     worldMode = 'select';
-    worldSelectBtn.style.background = '#8e44ad'; // Purple
+    worldSelectBtn.classList.add('active');
 };
 
 // Usamos .onclick en lugar de addEventListener para evitar duplicados
 eraserBtn.onclick = () => {
-    // Preserve fill mode if active, otherwise default to paint
-    if (worldMode !== 'fill') {
+    const turningOn = selectedTileId !== -1;
+
+    if (turningOn) {
+        // El borrador es su propia herramienta: apaga el acento de Paint / Fill / Select.
         clearModes();
         worldMode = 'paint';
-        worldPaintBtn.style.background = '#27ae60';
-    }
-
-    if (selectedTileId === -1) {
-        // APAGAR BORRADOR (Volver al bloque anterior)
-        selectedTileId = selectedGrid.tiles[0][0] !== undefined ? selectedGrid.tiles[0][0] : 0;
-        eraserBtn.style.borderColor = "transparent";
-    } else {
-        // ENCENDER BORRADOR (-1 significa "vacío")
         selectedTileId = -1;
-        eraserBtn.style.borderColor = "red";
+        [worldPaintBtn, worldFillBtn, worldSelectBtn].forEach((btn) => {
+            if (btn) btn.classList.remove('active');
+        });
+        eraserBtn.classList.add('active');
+    } else {
+        // APAGAR BORRADOR (volver al bloque anterior y a la herramienta Pintar)
+        selectedTileId = selectedGrid.tiles[0][0] !== undefined ? selectedGrid.tiles[0][0] : 0;
+        eraserBtn.classList.remove('active');
+        worldMode = 'paint';
+        [worldPaintBtn, worldFillBtn, worldSelectBtn].forEach((btn) => {
+            if (btn) btn.classList.remove('active');
+        });
+        worldPaintBtn.classList.add('active');
+        tileInspector.style.display = 'none';
+        mapSelectionBox = null;
     }
 };
 
@@ -244,26 +253,18 @@ const btnOverlayLogic = document.getElementById('overlay-logic-btn');
 if (btnOverlayCollisions) {
     btnOverlayCollisions.addEventListener('click', () => {
         showCollisionOverlay = !showCollisionOverlay;
-        if (showCollisionOverlay) {
-            btnOverlayCollisions.style.background = 'rgba(255, 0, 0, 0.4)';
-            btnOverlayCollisions.style.color = 'black';
-        } else {
-            btnOverlayCollisions.style.background = 'rgba(255, 0, 0, 0.1)';
-            btnOverlayCollisions.style.color = 'white';
-        }
+        btnOverlayCollisions.classList.toggle('active', showCollisionOverlay);
+        btnOverlayCollisions.style.background = '';
+        btnOverlayCollisions.style.color = '';
     });
 }
 
 if (btnOverlayLogic) {
     btnOverlayLogic.addEventListener('click', () => {
         showLogicOverlay = !showLogicOverlay;
-        if (showLogicOverlay) {
-            btnOverlayLogic.style.background = 'rgba(155, 89, 182, 0.6)';
-            btnOverlayLogic.style.color = 'black';
-        } else {
-            btnOverlayLogic.style.background = 'rgba(155, 89, 182, 0.1)';
-            btnOverlayLogic.style.color = 'white';
-        }
+        btnOverlayLogic.classList.toggle('active', showLogicOverlay);
+        btnOverlayLogic.style.background = '';
+        btnOverlayLogic.style.color = '';
     });
 }
 
@@ -271,13 +272,9 @@ const btnOverlayGrid = document.getElementById('overlay-grid-btn');
 if (btnOverlayGrid) {
     btnOverlayGrid.addEventListener('click', () => {
         showGridOverlay = !showGridOverlay;
-        if (showGridOverlay) {
-            btnOverlayGrid.style.background = 'rgba(255, 255, 255, 0.4)';
-            btnOverlayGrid.style.color = 'black';
-        } else {
-            btnOverlayGrid.style.background = 'rgba(255, 255, 255, 0.1)';
-            btnOverlayGrid.style.color = 'white';
-        }
+        btnOverlayGrid.classList.toggle('active', showGridOverlay);
+        btnOverlayGrid.style.background = '';
+        btnOverlayGrid.style.color = '';
     });
 }
 
@@ -297,8 +294,14 @@ const prefabSaveName = document.getElementById('prefab-save-name');
 if (btnSavePrefab) {
     btnSavePrefab.addEventListener('click', () => {
         const name = prefabSaveName.value.trim();
-        if (!name) return alert("Ingresa un nombre para el Prefab");
-        if (!mapSelectionBox) return alert("Debes seleccionar un área en el mapa primero con la herramienta de selección");
+        if (!name) {
+            showEditorTooltip(btnSavePrefab, "Ingresa un nombre para el Prefab.");
+            return;
+        }
+        if (!mapSelectionBox) {
+            showEditorTooltip(btnSavePrefab, "Debes seleccionar un área en el mapa primero con la herramienta de selección.");
+            return;
+        }
 
         const w = (mapSelectionBox.maxX - mapSelectionBox.minX) + 1;
         const h = (mapSelectionBox.maxY - mapSelectionBox.minY) + 1;
@@ -364,13 +367,79 @@ btnToggleZoneFilters.addEventListener('click', () => {
 // 👇 NUEVO: LÓGICA DEL BOTÓN "CREAR ZONA SEGURA" Y CHECKBOX 👇
 // --- 🗺️ LÓGICA DE CREACIÓN DE ZONAS (UNIVERSAL: SAFE, TRASH, DIG, TURF, INDOOR, NPC) ---
 const ZONE_DESCRIPTIONS = {
-    safe: "🛡️ Sin daño PvP / Zona de paz y protección para jugadores.",
-    trash: "🗑️ Basurero / Chatarra: Genera chatarra, basura y piezas reciclables periódicamente para la economía.",
-    dig: "⛏️ Zona de Minería: Permite a los jugadores excavar minerales y tesoros usando pala o pico.",
-    turf: "🏴 Territorio de Clan: Punto de control con respawn personalizado al morir.",
-    indoor: "🏠 Interior / Techos: Zona techada que oculta la lluvia, clima e iluminación exterior.",
-    npc: "🤖 Zona de NPCs: Área delimitada para aparición y patrullaje de criaturas o NPCs."
+    safe: {
+        en: "No PvP damage / Peace and protection zone for players.",
+        es: "Sin daño PvP / Zona de paz y protección para jugadores."
+    },
+    trash: {
+        en: "Junkyard / Scrap: Periodically generates scrap, trash and recyclable parts for the economy.",
+        es: "Basurero / Chatarra: Genera chatarra, basura y piezas reciclables periódicamente para la economía."
+    },
+    dig: {
+        en: "Mining Zone: Lets players dig up minerals and treasures using a shovel or pickaxe.",
+        es: "Zona de Minería: Permite a los jugadores excavar minerales y tesoros usando pala o pico."
+    },
+    turf: {
+        en: "Clan Territory: Control point with a custom respawn on death.",
+        es: "Territorio de Clan: Punto de control con respawn personalizado al morir."
+    },
+    indoor: {
+        en: "Interior / Roofs: Covered zone that hides rain, weather and outdoor lighting.",
+        es: "Interior / Techos: Zona techada que oculta la lluvia, clima e iluminación exterior."
+    },
+    npc: {
+        en: "NPC Zone: Delimited area for creatures or NPCs to spawn and patrol.",
+        es: "Zona de NPCs: Área delimitada para aparición y patrullaje de criaturas o NPCs."
+    }
 };
+
+function editorLang() {
+    try {
+        if (window.I18N && window.I18N.lang) return window.I18N.lang === 'es' ? 'es' : 'en';
+        return (localStorage.getItem('lang') || 'en') === 'es' ? 'es' : 'en';
+    } catch (e) { return 'en'; }
+}
+
+function editorMsg(en, es) {
+    return editorLang() === 'es' ? es : en;
+}
+
+const ZONE_LABELS = {
+    safe: { en: 'Safe Zone', es: 'Zona Segura' },
+    trash: { en: 'Junkyard / Scrap', es: 'Basurero / Chatarra' },
+    dig: { en: 'Excavation Zone', es: 'Zona de Excavación' },
+    turf: { en: 'Turf (Clan Respawn)', es: 'Turf (Respawn Clan)' },
+    indoor: { en: 'Interior / Roof', es: 'Interior / Techo' },
+    npc: { en: 'NPC Zone', es: 'Zona NPC' }
+};
+
+function zoneLabelForKey(key, config) {
+    const label = ZONE_LABELS[key];
+    if (label) return label[editorLang()] || label.en;
+    return (config && config.name) || key;
+}
+window.zoneLabelForKey = zoneLabelForKey;
+
+function refreshZoneSelectLabels() {
+    const selects = [
+        document.getElementById('modal-zone-type-select'),
+        document.getElementById('zone-type-select')
+    ];
+    selects.forEach((select) => {
+        if (!select) return;
+        Array.from(select.options).forEach((opt) => {
+            const cfg = window.ZONE_CONFIG && window.ZONE_CONFIG[opt.value];
+            opt.textContent = zoneLabelForKey(opt.value, cfg);
+        });
+    });
+    // Keep the toolbar filter buttons in sync too (without emojis).
+    document.querySelectorAll('#zone-filter-buttons .zone-filter-btn').forEach((btn) => {
+        const key = btn.getAttribute('data-target');
+        if (!key || key === 'all') return;
+        const cfg = window.ZONE_CONFIG && window.ZONE_CONFIG[key];
+        btn.textContent = zoneLabelForKey(key, cfg);
+    });
+}
 
 const btnMakeSafeZone = document.getElementById('btn-make-safezone');
 const zoneTypeSelect = document.getElementById('zone-type-select');
@@ -421,6 +490,21 @@ const modalTurfY = document.getElementById('modal-turf-y');
 const modalTurfMyPosBtn = document.getElementById('modal-turf-my-pos-btn');
 const createZoneDimensions = document.getElementById('create-zone-dimensions');
 
+let lastZoneSelection = null;
+
+function updateCreateZoneDimensions() {
+    if (!createZoneDimensions) return;
+    const es = editorLang() === 'es';
+    if (!lastZoneSelection) {
+        createZoneDimensions.innerText = es ? 'Área: 0 x 0 bloques' : 'Area: 0 x 0 blocks';
+        return;
+    }
+    const s = lastZoneSelection;
+    createZoneDimensions.innerText = es
+        ? `Área seleccionada: ${s.width} x ${s.height} bloques (X: ${s.minX}..${s.maxX}, Y: ${s.minY}..${s.maxY})`
+        : `Selected area: ${s.width} x ${s.height} blocks (X: ${s.minX}..${s.maxX}, Y: ${s.minY}..${s.maxY})`;
+}
+
 // Toolbar Turf fields (backup)
 const turfSpawnFields = document.getElementById('turf-spawn-fields');
 const turfSpawnX = document.getElementById('turf-spawn-x');
@@ -431,7 +515,14 @@ function updateModalZoneTypeInfo() {
     if (!modalZoneTypeSelect) return;
     const type = modalZoneTypeSelect.value;
     if (modalZoneDesc) {
-        modalZoneDesc.innerText = ZONE_DESCRIPTIONS[type] || (window.ZONE_CONFIG && window.ZONE_CONFIG[type] ? window.ZONE_CONFIG[type].name : "Configura esta zona en el mapa.");
+        const desc = ZONE_DESCRIPTIONS[type];
+        if (desc) {
+            modalZoneDesc.innerText = desc[editorLang()] || desc.en;
+        } else if (window.ZONE_CONFIG && window.ZONE_CONFIG[type]) {
+            modalZoneDesc.innerText = window.ZONE_CONFIG[type].name;
+        } else {
+            modalZoneDesc.innerText = editorMsg("Configure this zone on the map.", "Configura esta zona en el mapa.");
+        }
     }
     if (modalTurfFields) {
         modalTurfFields.style.display = (type === 'turf') ? 'block' : 'none';
@@ -440,6 +531,19 @@ function updateModalZoneTypeInfo() {
 
 if (modalZoneTypeSelect) {
     modalZoneTypeSelect.addEventListener('change', updateModalZoneTypeInfo);
+}
+
+// Re-render zone modal dynamic texts when the global language changes.
+if (typeof window.setLang === 'function' && !window.setLang.__createZoneI18nHooked) {
+    const previousZoneSetLang = window.setLang;
+    window.setLang = function () {
+        const result = previousZoneSetLang.apply(this, arguments);
+        updateCreateZoneDimensions();
+        updateModalZoneTypeInfo();
+        refreshZoneSelectLabels();
+        return result;
+    };
+    window.setLang.__createZoneI18nHooked = true;
 }
 
 if (modalTurfMyPosBtn) {
@@ -474,19 +578,48 @@ function closeCreateZoneDialog() {
 if (closeCreateZoneModal) closeCreateZoneModal.addEventListener('click', closeCreateZoneDialog);
 if (modalCancelZoneBtn) modalCancelZoneBtn.addEventListener('click', closeCreateZoneDialog);
 
+function showEditorTooltip(anchor, message, ms) {
+    const tip = document.getElementById('editor-tooltip');
+    if (!tip) return;
+    tip.textContent = message;
+    tip.style.display = 'block';
+
+    const r = anchor ? anchor.getBoundingClientRect() : { left: window.innerWidth / 2, width: 0, top: 80, bottom: 96 };
+    const t = tip.getBoundingClientRect();
+    let left = r.left + (r.width || 0) / 2 - t.width / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - t.width - 8));
+    let top = r.top - t.height - 8;
+    if (top < 8) top = r.bottom + 8;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+
+    clearTimeout(tip._hideTimer);
+    tip._hideTimer = setTimeout(() => { tip.style.display = 'none'; }, ms || 3200);
+}
+window.showEditorTooltip = showEditorTooltip;
+
 if (btnMakeSafeZone) {
     btnMakeSafeZone.addEventListener('click', () => {
         if (!mapSelectionBox) {
-            alert("⚠️ Primero usa la herramienta 'Select' para arrastrar y marcar un área en el mapa.");
+            showEditorTooltip(btnMakeSafeZone, editorMsg(
+                "First use the 'Select' tool to drag and mark an area on the map.",
+                "Primero usa la herramienta 'Select' para arrastrar y marcar un área en el mapa."
+            ));
             return;
         }
 
         const width = (mapSelectionBox.maxX - mapSelectionBox.minX + 1);
         const height = (mapSelectionBox.maxY - mapSelectionBox.minY + 1);
 
-        if (createZoneDimensions) {
-            createZoneDimensions.innerText = `📐 Área seleccionada: ${width} x ${height} bloques (X: ${mapSelectionBox.minX}..${mapSelectionBox.maxX}, Y: ${mapSelectionBox.minY}..${mapSelectionBox.maxY})`;
-        }
+        lastZoneSelection = {
+            width,
+            height,
+            minX: mapSelectionBox.minX,
+            maxX: mapSelectionBox.maxX,
+            minY: mapSelectionBox.minY,
+            maxY: mapSelectionBox.maxY
+        };
+        updateCreateZoneDimensions();
 
         if (modalZoneName) {
             modalZoneName.value = '';
@@ -514,14 +647,20 @@ if (btnMakeSafeZone) {
 if (modalConfirmZoneBtn) {
     modalConfirmZoneBtn.addEventListener('click', () => {
         if (!mapSelectionBox) {
-            alert("⚠️ No hay ninguna selección activa en el mapa.");
+            showEditorTooltip(modalConfirmZoneBtn, editorMsg(
+                "There is no active selection on the map.",
+                "No hay ninguna selección activa en el mapa."
+            ));
             closeCreateZoneDialog();
             return;
         }
 
         const zoneName = modalZoneName ? modalZoneName.value.trim() : '';
         if (!zoneName) {
-            alert("⚠️ Por favor ingresa un nombre para la zona.");
+            showEditorTooltip(modalConfirmZoneBtn, editorMsg(
+                "Please enter a name for the zone.",
+                "Por favor ingresa un nombre para la zona."
+            ));
             if (modalZoneName) modalZoneName.focus();
             return;
         }
@@ -534,7 +673,10 @@ if (modalConfirmZoneBtn) {
             const tileX = parseFloat(modalTurfX.value);
             const tileY = parseFloat(modalTurfY.value);
             if (isNaN(tileX) || isNaN(tileY)) {
-                alert("⚠️ Zona Turf requiere un punto de Spawn.\nIngresa las coordenadas de Tile (X, Y), o usa '📌 Usar Mi Posición Actual'.");
+                showEditorTooltip(modalConfirmZoneBtn, editorMsg(
+                    "Turf zones require a spawn point. Enter X and Y or use 'Use My Current Position'.",
+                    "Zona Turf requiere un punto de Spawn. Ingresa X e Y o usa 'Usar Mi Posición Actual'."
+                ));
                 return;
             }
             spawnX = (tileX * TILE_SIZE) + (TILE_SIZE / 2);
@@ -734,18 +876,34 @@ function attachPaletteListeners() {
     pCanvas.onmousedown = handlePaletteDown;
     pCanvas.onmousemove = handlePaletteMove;
 
-    // EL FIX: Antes tenía un 'if(isDraggingBox)'. Ahora escucha siempre 
+    // EL FIX: Antes tenía un 'if(isDraggingBox)'. Ahora escucha siempre
     // que levantas el dedo o el clic para detener cualquier acción (pan o select).
     window.addEventListener('mouseup', handlePaletteUp);
 
-    pCanvas.ontouchstart = handlePaletteDown;
-    pCanvas.ontouchmove = handlePaletteMove;
+    // addEventListener instead of ontouchstart/ontouchmove: it behaves the
+    // same on iOS and keeps touch and synthetic events on the same path.
+    pCanvas.addEventListener('touchstart', handlePaletteDown, { passive: false });
+    pCanvas.addEventListener('touchmove', handlePaletteMove, { passive: false });
     window.addEventListener('touchend', handlePaletteUp);
 }
 
 function drawPalette() {
-    if (!pCtx) return;
+    if (!pCanvas) return;
     const img = loadedTilesets[TILESET_CONFIG[currentTilesetIndex].id];
+
+    if (!pCtx) {
+        if (window.AargonPixiEditorUI && window.AargonPixiEditorUI.drawPalette) {
+            window.AargonPixiEditorUI.drawPalette(
+                pCanvas,
+                img,
+                selectStart,
+                selectEnd,
+                paletteTool,
+                TILE_SIZE * PALETTE_SCALE
+            );
+        }
+        return;
+    }
 
     pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
     pCtx.fillStyle = 'rgba(0, 0, 0, 0.4)';
@@ -864,6 +1022,7 @@ function getWorldGridXY(clientX, clientY) {
 // --- 6. GAME CANVAS SELECTOR & PAINTING (MOUSE & TOUCH) ---
 let isPainting = false;
 let currentStrokeHistory = []; // Memoria para agrupar trazos largos
+let pendingInspect = null; // Clic sobre un tile existente: se decide en mouseup (clic) o en drag (pintar)
 
 function handleEditStart(clientX, clientY) {
     if (!(window.editMode || (typeof editMode !== 'undefined' && editMode))) return;
@@ -911,6 +1070,8 @@ function handleEditStart(clientX, clientY) {
         mapSelectStart = gridPos;
         mapSelectEnd = gridPos;
         mapSelectionBox = null;
+        pendingInspect = null;
+        inspectingCoord = null;
         tileInspector.style.display = 'none';
         updateCoordHelper(gridPos);
         return;
@@ -993,12 +1154,12 @@ function handleEditStart(clientX, clientY) {
 
         // AUTO-REVERT TO PAINT MODE TO PREVENT ACCIDENTAL MASSIVE FILLS
         worldMode = 'paint';
-        const worldPaintBtn = document.getElementById('world-paint-btn');
-        const worldFillBtn = document.getElementById('world-fill-btn');
-        const worldSelectBtn = document.getElementById('world-select-btn');
-        if (worldFillBtn) worldFillBtn.style.background = 'rgba(255,255,255,0.1)';
-        if (worldSelectBtn) worldSelectBtn.style.background = 'rgba(255,255,255,0.1)';
-        if (worldPaintBtn) worldPaintBtn.style.background = '#27ae60';
+        pendingInspect = null;
+        inspectingCoord = null;
+        [worldPaintBtn, worldFillBtn, worldSelectBtn, eraserBtn].forEach((btn) => {
+            if (btn) btn.classList.remove('active');
+        });
+        if (worldPaintBtn) worldPaintBtn.classList.add('active');
 
         return;
     }
@@ -1018,11 +1179,22 @@ function handleEditStart(clientX, clientY) {
         return;
     }
 
-    // --- INSPECTING TILE ---
+    // --- INSPECTING TILE (diferido al mouseup para no cortar el trazo continuo) ---
     if (worldMap.has(centerKey) && selectedGrid.w === 1 && selectedGrid.h === 1) {
-        inspectingCoord = `${gridPos.x},${gridPos.y},${activeLayer}`;
-        mapSelectionBox = null;
-        const inspectedTile = worldMap.get(centerKey);
+        pendingInspect = { x: gridPos.x, y: gridPos.y, clientX, clientY };
+        return;
+    }
+
+    inspectingCoord = null;
+    tileInspector.style.display = 'none';
+    paintAt(gridPos);
+}
+
+function openTileInspector(gridPos) {
+    const centerKey = getMapKey(gridPos.x, gridPos.y, activeLayer);
+    inspectingCoord = `${gridPos.x},${gridPos.y},${activeLayer}`;
+    mapSelectionBox = null;
+    const inspectedTile = worldMap.get(centerKey);
 
         tpDestX.value = inspectedTile.destX || "";
         tpDestY.value = inspectedTile.destY || "";
@@ -1125,11 +1297,6 @@ function handleEditStart(clientX, clientY) {
         if (swimBox) swimBox.checked = inspectedTile.isSwim || false;
 
         isPainting = false;
-        return;
-    }
-
-    tileInspector.style.display = 'none';
-    paintAt(gridPos);
 }
 
 function paintAt(gridPos) {
@@ -1199,6 +1366,7 @@ function paintAt(gridPos) {
 
 function updateCoordHelper(gridPos) {
     const coordHelper = document.getElementById('coord-helper');
+    const coordText = document.getElementById('coord-helper-text');
     if (!coordHelper) return;
 
     let text = `X: ${gridPos.x} | Y: ${gridPos.y}`;
@@ -1222,7 +1390,8 @@ function updateCoordHelper(gridPos) {
             text += `<br><span style="color: #3498db;">Total Tiles: ${totalTiles}</span>`;
         }
     }
-    coordHelper.innerHTML = text;
+    if (coordText) coordText.innerHTML = text;
+    else coordHelper.innerHTML = text;
 }
 
 function handleEditMove(clientX, clientY, e) {
@@ -1238,10 +1407,26 @@ function handleEditMove(clientX, clientY, e) {
         if (e && e.preventDefault) e.preventDefault();
         const gridPos = getWorldGridXY(clientX, clientY);
 
+        // Si el clic empezó sobre un tile existente (posible inspección), un arrastre real
+        // cancela la inspección y sigue pintando en vez de bloquear el trazo.
+        if (pendingInspect && (Math.abs(clientX - pendingInspect.clientX) > 4 ||
+            Math.abs(clientY - pendingInspect.clientY) > 4)) {
+            const startPos = pendingInspect;
+            pendingInspect = null;
+            inspectingCoord = null;
+            if (selectedGrid.w === 1 && selectedGrid.h === 1) paintAt(startPos);
+        }
+        if (pendingInspect) return; // Aún puede ser un clic de inspección
+        if (inspectingCoord) {
+            inspectingCoord = null;
+            tileInspector.style.display = 'none';
+        }
+
         // Borrador continuo
         if (selectedTileId === -1) {
             const centerKey = `${gridPos.x},${gridPos.y},${activeLayer}`;
-            const prevId = worldMap[centerKey] ? worldMap[centerKey].tileId : -1;
+            const prevTile = worldMap.get(centerKey);
+            const prevId = prevTile ? prevTile.tileId : -1;
             if (prevId !== -1) {
                 // --- EL FIX: Agrupar el borrado en vez de enviarlo al stack suelto ---
                 currentStrokeHistory.push({ x: gridPos.x, y: gridPos.y, l: activeLayer, prevId: prevId, newId: -1 });
@@ -1251,7 +1436,7 @@ function handleEditMove(clientX, clientY, e) {
             }
         }
         // Pintado continuo (Solo aplica con bloques sueltos de 1x1, si copiaste una casa enorme no queremos lag)
-        else if (selectedGrid.w === 1 && selectedGrid.h === 1 && !inspectingCoord) {
+        else if (selectedGrid.w === 1 && selectedGrid.h === 1) {
             paintAt(gridPos);
         }
     }
@@ -1260,6 +1445,14 @@ function handleEditMove(clientX, clientY, e) {
 function handleEditEnd(clientX, clientY) {
     if (!(window.editMode || (typeof editMode !== 'undefined' && editMode))) return;
     isPainting = false;
+
+    // Si fue un clic sin arrastre sobre un tile existente, ahora sí abrimos el inspector.
+    if (pendingInspect) {
+        const target = pendingInspect;
+        pendingInspect = null;
+        openTileInspector(target);
+        return;
+    }
 
     // --- EL FIX: Guardar TODO el trazo como 1 solo paso de Undo ---
     if (currentStrokeHistory.length > 0) {
@@ -1320,8 +1513,13 @@ function handleEditEnd(clientX, clientY) {
 }
 
 // --- ENLAZAR EVENTOS TÁCTILES ---
-(window.canvas || document.getElementById('gameCanvas')).addEventListener('touchstart', (e) => {
+function isEditorInputSurface(target) {
+    return !!(target && (target.id === 'gameCanvas' || target.id === 'pixi-world-canvas'));
+}
+
+function editorTouchStart(e) {
     if (e.touches.length > 1) return;
+    window.__editorPointerSeen = true;
 
     // --- FIX: Actualizar Radar con un solo toque en Móvil ---
     if (editMode && coordHelper && e.touches.length > 0) {
@@ -1330,26 +1528,30 @@ function handleEditEnd(clientX, clientY) {
     }
 
     handleEditStart(e.touches[0].clientX, e.touches[0].clientY);
-}, { passive: false });
+}
 
-(window.canvas || document.getElementById('gameCanvas')).addEventListener('touchmove', (e) => {
+function editorTouchMove(e) {
+    window.__editorPointerSeen = true;
     // --- NUEVO: Update Radar HUD for Mobile ---
     if (editMode && coordHelper && e.touches.length > 0) {
         const gridPos = getWorldGridXY(e.touches[0].clientX, e.touches[0].clientY);
         updateCoordHelper(gridPos);
     }
     handleEditMove(e.touches[0].clientX, e.touches[0].clientY, e);
-}, { passive: false });
+}
 
-(window.canvas || document.getElementById('gameCanvas')).addEventListener('touchend', (e) => {
+function editorTouchEnd(e) {
     if (e.changedTouches.length > 0) {
         handleEditEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
     }
-});
+}
 
 // --- ENLAZAR EVENTOS DE RATÓN (PC) ---
-(window.canvas || document.getElementById('gameCanvas')).addEventListener('mousedown', (e) => {
-    if (e.target.id !== 'gameCanvas') return;
+function editorMouseDown(e) {
+    if (!isEditorInputSurface(e.target)) return;
+
+    // Gameplay input on the Pixi canvas is handled by pixi_input.js.
+    if (!editMode && e.target.id === 'pixi-world-canvas') return;
 
     // 1. DRAG DE SELECCIÓN CON CLICK DERECHO
     if (editMode && e.button === 2 && worldMode === 'select' && mapSelectionBox) {
@@ -1404,7 +1606,7 @@ function handleEditEnd(clientX, clientY) {
         }
 
         drawPalette();
-        if (eraserBtn) eraserBtn.style.borderColor = "transparent";
+        if (eraserBtn) eraserBtn.classList.remove('active');
 
         // Cambiar a Paint
         worldMode = 'paint';
@@ -1453,14 +1655,33 @@ function handleEditEnd(clientX, clientY) {
             }
         }
     }
+}
+
+function attachEditorSurface(canvas) {
+    if (!canvas || canvas.__aargonEditorInput) return;
+    canvas.__aargonEditorInput = true;
+
+    canvas.addEventListener('touchstart', editorTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', editorTouchMove, { passive: false });
+    canvas.addEventListener('touchend', editorTouchEnd);
+    canvas.addEventListener('mousedown', editorMouseDown);
+    canvas.addEventListener('contextmenu', (e) => {
+        if (editMode) e.preventDefault();
+    });
+}
+
+attachEditorSurface(window.canvas || document.getElementById('gameCanvas'));
+window.addEventListener('aargon:pixi-ready', (e) => {
+    attachEditorSurface(e && e.detail ? e.detail : document.getElementById('pixi-world-canvas'));
 });
 
 window.addEventListener('mousemove', (e) => {
-    if ((window.editMode || (typeof editMode !== 'undefined' && editMode)) && typeof coordHelper !== 'undefined' && coordHelper && e.target && e.target.id === 'gameCanvas') {
+    if ((window.editMode || (typeof editMode !== 'undefined' && editMode)) && typeof coordHelper !== 'undefined' && coordHelper && isEditorInputSurface(e.target)) {
         const gridPos = getWorldGridXY(e.clientX, e.clientY);
         updateCoordHelper(gridPos);
         editorMouseGridX = gridPos.x;
         editorMouseGridY = gridPos.y;
+        window.__editorPointerSeen = true;
     }
 
     // 2. ACTUALIZAR CAJA MIENTRAS ARRASTRAMOS
@@ -1513,17 +1734,11 @@ const tabLogic = document.getElementById('tab-logic');
 const tabCopy = document.getElementById('tab-copy');
 const tabDelete = document.getElementById('tab-delete');
 
-function switchInspectorTab(tabName) {
-    tabBtnLogic.style.background = tabName === 'logic' ? 'rgba(255,255,255,0.1)' : 'transparent';
-    tabBtnLogic.style.color = tabName === 'logic' ? 'white' : 'rgba(255,255,255,0.6)';
-    tabBtnCopy.style.background = tabName === 'copy' ? 'rgba(255,255,255,0.1)' : 'transparent';
-    tabBtnCopy.style.color = tabName === 'copy' ? 'white' : 'rgba(255,255,255,0.6)';
-    tabBtnDelete.style.background = tabName === 'delete' ? 'rgba(255,255,255,0.1)' : 'transparent';
-    tabBtnDelete.style.color = tabName === 'delete' ? 'white' : 'rgba(255,255,255,0.6)';
-
-    tabLogic.style.display = tabName === 'logic' ? 'flex' : 'none';
-    tabCopy.style.display = tabName === 'copy' ? 'flex' : 'none';
-    tabDelete.style.display = tabName === 'delete' ? 'flex' : 'none';
+function switchInspectorTab() {
+    // Tabs removed: every section is always visible
+    [tabLogic, tabCopy, tabDelete].forEach((el) => {
+        if (el) el.style.display = 'flex';
+    });
 }
 
 if (tabBtnLogic) tabBtnLogic.onclick = () => switchInspectorTab('logic');
@@ -1565,8 +1780,10 @@ function copyMultiLayer(startL, endL) {
 
     selectedTileId = selectedGrid.isMultiLayer ? "MULTI" : selectedGrid.tiles[0][0];
     worldMode = 'paint'; // Activar brocha
-    worldPaintBtn.style.background = '#27ae60';
-    worldSelectBtn.style.background = 'rgba(255,255,255,0.1)';
+    [worldPaintBtn, worldFillBtn, worldSelectBtn, eraserBtn].forEach((btn) => {
+        if (btn) btn.classList.remove('active');
+    });
+    if (worldPaintBtn) worldPaintBtn.classList.add('active');
     tileInspector.style.display = 'none';
     mapSelectionBox = null;
 }
@@ -1767,7 +1984,7 @@ saveTpBtn.onclick = () => {
         const rawScriptId = (document.getElementById('tile-script-id') || {}).value || "";
         const scriptId = rawScriptId.trim().slice(0, 64);
         if (scriptId && !/^[A-Za-z0-9_]+$/.test(scriptId)) {
-            alert("scriptId inválido (solo letras, números y _).");
+            showEditorTooltip(document.getElementById('tile-script-id'), "scriptId inválido (solo letras, números y _).");
             return;
         }
         const itemRow = parseInt(shopItemRowInput.value) || 0;
@@ -1889,3 +2106,139 @@ saveTpBtn.onclick = () => {
     }
 };
 
+
+// =========================================================
+// EDITOR SHORTCUTS + HELP MODAL
+// =========================================================
+(function initEditorShortcuts() {
+    const shortcutsModal = document.getElementById('editor-shortcuts-modal');
+    const shortcutsBtn = document.getElementById('editor-shortcuts-btn');
+    const closeShortcuts = document.getElementById('close-editor-shortcuts');
+    const statusEl = document.getElementById('editor-shortcut-status');
+
+    function editorOn() {
+        return !!(window.editMode || (typeof editMode !== 'undefined' && editMode));
+    }
+
+    function updateStatus() {
+        if (!statusEl) return;
+        const layerBtn = document.querySelector('.layer-btn.active');
+        let toolEs = 'Pintar';
+        let toolEn = 'Paint';
+        if (typeof worldMode !== 'undefined') {
+            if (worldMode === 'fill') { toolEs = 'Rellenar'; toolEn = 'Fill'; }
+            else if (worldMode === 'select') { toolEs = 'Seleccionar'; toolEn = 'Select'; }
+            else if (selectedTileId === -1) { toolEs = 'Borrador'; toolEn = 'Eraser'; }
+        }
+        const grid = (typeof showGridOverlay !== 'undefined' && showGridOverlay) ? 'ON' : 'OFF';
+        const col = (typeof showCollisionOverlay !== 'undefined' && showCollisionOverlay) ? 'ON' : 'OFF';
+        const logic = (typeof showLogicOverlay !== 'undefined' && showLogicOverlay) ? 'ON' : 'OFF';
+        const layer = layerBtn ? layerBtn.textContent.trim() : '—';
+        let lang = 'en';
+        try { lang = (window.I18N && window.I18N.lang) || localStorage.getItem('lang') || 'en'; } catch (e) { }
+        statusEl.textContent = lang === 'es'
+            ? ('Herramienta: ' + toolEs + ' · Capa: ' + layer + ' · Cuadrícula: ' + grid + ' · Colisiones: ' + col + ' · Lógica: ' + logic)
+            : ('Tool: ' + toolEn + ' · Layer: ' + layer + ' · Grid: ' + grid + ' · Collisions: ' + col + ' · Logic: ' + logic);
+    }
+
+    function openShortcuts() {
+        updateStatus();
+        if (shortcutsModal) shortcutsModal.style.display = 'flex';
+    }
+
+    function hideShortcuts() {
+        if (shortcutsModal) shortcutsModal.style.display = 'none';
+    }
+
+    if (shortcutsBtn) shortcutsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openShortcuts();
+    });
+    if (closeShortcuts) closeShortcuts.addEventListener('click', hideShortcuts);
+    if (shortcutsModal) {
+        shortcutsModal.addEventListener('click', (e) => {
+            if (e.target === shortcutsModal) hideShortcuts();
+        });
+    }
+
+    if (typeof window.setLang === 'function') {
+        const previousSetLang = window.setLang;
+        window.setLang = function () {
+            const result = previousSetLang.apply(this, arguments);
+            updateStatus();
+            return result;
+        };
+    }
+
+    document.addEventListener('keydown', (e) => {
+        const active = document.activeElement;
+        const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' ||
+            active.tagName === 'SELECT' || active.isContentEditable);
+        const modalOpen = shortcutsModal && shortcutsModal.style.display === 'flex';
+
+        if (e.key === 'Escape') {
+            if (modalOpen) {
+                e.preventDefault();
+                hideShortcuts();
+            }
+            return;
+        }
+
+        if (!editorOn() || typing) return;
+
+        const k = e.key.toLowerCase();
+        if ((e.ctrlKey || e.metaKey) && k === 'z') {
+            e.preventDefault();
+            if (e.shiftKey) redoBtn.click(); else undoBtn.click();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && k === 'y') {
+            e.preventDefault();
+            redoBtn.click();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && k === 'c') {
+            if (worldMode === 'select' && mapSelectionBox) {
+                e.preventDefault();
+                copyMultiLayer(activeLayer, activeLayer);
+            }
+            return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+        if (e.key === '?' || e.key === 'F1') {
+            e.preventDefault();
+            openShortcuts();
+            return;
+        }
+
+        const toolMap = {
+            b: 'world-paint-btn', f: 'world-fill-btn', v: 'world-select-btn', e: 'eraser-btn',
+            g: 'overlay-grid-btn', c: 'overlay-collisions-btn', l: 'overlay-logic-btn'
+        };
+        if (toolMap[k]) {
+            const btn = document.getElementById(toolMap[k]);
+            if (btn) { e.preventDefault(); btn.click(); }
+            return;
+        }
+
+        if (k === 'r') {
+            const rotateBtn = document.getElementById('inspect-rotate-btn');
+            if (rotateBtn && rotateBtn.offsetParent !== null) {
+                e.preventDefault();
+                rotateBtn.click();
+            }
+            return;
+        }
+
+        if (k === '[' || k === ']') {
+            const layers = Array.from(document.querySelectorAll('.layer-btn'));
+            const current = layers.findIndex((b) => b.classList.contains('active'));
+            const next = k === ']' ? Math.min(layers.length - 1, current + 1) : Math.max(0, current - 1);
+            if (next >= 0 && next !== current && layers[next]) {
+                e.preventDefault();
+                layers[next].click();
+            }
+        }
+    });
+})();

@@ -6,6 +6,104 @@ const peerConnections = {}; // { userId: RTCPeerConnection }
 const voiceParticipants = new Map(); // userId -> { username, head } // Qui�nes est�n en la sala
 let isVoiceMuted = false;
 
+// --- Speaking detection ---
+let voiceAudioCtx = null;
+const voiceAnalysers = {}; // key -> { source, analyser, data, speaking, lastSpokeAt }
+const speakingState = new Map(); // remote userId -> boolean
+let localSpeaking = false;
+let speakingLoopId = null;
+
+function ensureVoiceAudioCtx() {
+    if (!voiceAudioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        voiceAudioCtx = new AC();
+    }
+    if (voiceAudioCtx.state === 'suspended') {
+        voiceAudioCtx.resume().catch(() => { });
+    }
+    return voiceAudioCtx;
+}
+
+function detachVoiceAnalyser(key) {
+    const entry = voiceAnalysers[key];
+    if (!entry) return;
+    try { entry.source.disconnect(); } catch (e) { }
+    delete voiceAnalysers[key];
+}
+
+function attachVoiceAnalyser(key, stream) {
+    if (!stream) return;
+    const ctx = ensureVoiceAudioCtx();
+    if (!ctx) return;
+    detachVoiceAnalyser(key);
+    try {
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.6;
+        source.connect(analyser);
+        voiceAnalysers[key] = {
+            source,
+            analyser,
+            data: new Uint8Array(analyser.fftSize),
+            speaking: false,
+            lastSpokeAt: 0
+        };
+    } catch (e) {
+        console.warn('[VOICE] analyser failed', key, e);
+    }
+}
+
+function startSpeakingLoop() {
+    if (speakingLoopId) return;
+    const tick = () => {
+        const now = Date.now();
+        let changed = false;
+        for (const key in voiceAnalysers) {
+            const entry = voiceAnalysers[key];
+            entry.analyser.getByteTimeDomainData(entry.data);
+
+            let sum = 0;
+            for (let i = 0; i < entry.data.length; i++) {
+                const v = (entry.data[i] - 128) / 128;
+                sum += v * v;
+            }
+            const rms = Math.sqrt(sum / entry.data.length);
+            if (rms > 0.045) entry.lastSpokeAt = now;
+
+            const speaking = (now - entry.lastSpokeAt) < 350;
+            if (speaking !== entry.speaking) {
+                entry.speaking = speaking;
+                if (key === 'me') localSpeaking = speaking;
+                else speakingState.set(key, speaking);
+                changed = true;
+            }
+        }
+        if (changed) updateParticipantsUI();
+        if (Object.keys(voiceAnalysers).length === 0) {
+            speakingLoopId = null;
+            return;
+        }
+        speakingLoopId = requestAnimationFrame(tick);
+    };
+    speakingLoopId = requestAnimationFrame(tick);
+}
+
+function createVoiceStatusIcon(isMuted, speaking) {
+    const img = document.createElement('img');
+    img.src = isMuted
+        ? 'items/icons/red_circle.png'
+        : (speaking ? 'items/icons/green_circle.png' : 'items/icons/grey_circle.png');
+    img.alt = '';
+    img.style.width = '10px';
+    img.style.height = '10px';
+    img.style.objectFit = 'contain';
+    img.style.imageRendering = 'pixelated';
+    img.style.flexShrink = '0';
+    return img;
+}
+
 // Configuraci�n de los servidores STUN (p�blicos y gratuitos de Google)
 const rtcConfig = {
     iceServers: [
@@ -20,6 +118,28 @@ const rtcConfig = {
 const joinVoiceBtn = document.getElementById('join-voice-btn');
 const muteVoiceBtn = document.getElementById('mute-voice-btn');
 const participantsList = document.getElementById('voice-chat-participants');
+
+if (typeof window.setLang === 'function' && !window.setLang.__voiceI18nHooked) {
+    const previousVoiceSetLang = window.setLang;
+    window.setLang = function () {
+        const result = previousVoiceSetLang.apply(this, arguments);
+        const label = document.getElementById('join-voice-label');
+        if (label) {
+            label.textContent = localAudioStream
+                ? ((typeof t === 'function') ? t('island.voiceLeave') : 'Desconectarse')
+                : ((typeof t === 'function') ? t('island.voiceJoin') : 'Conectarse');
+            label.style.display = localAudioStream ? 'none' : '';
+        }
+        if (joinVoiceBtn) {
+            joinVoiceBtn.title = localAudioStream
+                ? ((typeof t === 'function') ? t('island.voiceLeave') : 'Desconectarse')
+                : ((typeof t === 'function') ? t('island.voiceJoin') : 'Conectarse');
+        }
+        try { updateParticipantsUI(); } catch (e) { }
+        return result;
+    };
+    window.setLang.__voiceI18nHooked = true;
+}
 
 // Init Mini Widget UI
 let voiceMiniWidget = document.getElementById('voice-mini-widget');
@@ -68,7 +188,7 @@ function updateParticipantsUI() {
     if (vwHeads) vwHeads.innerHTML = '';
     
     if (voiceParticipants.size === 0 && !localAudioStream) {
-        if (participantsList) participantsList.innerHTML = '<p style="color: #777; font-size: 12px; text-align: center; margin-top: 50px;">Nadie esto conectado.</p>';
+        if (participantsList) participantsList.innerHTML = `<p class="island-empty" style="margin-top: 50px;">${(typeof t === 'function') ? t('island.voiceEmpty') : 'Nadie está conectado.'}</p>`;
     }
     
     if (localAudioStream) {
@@ -77,64 +197,76 @@ function updateParticipantsUI() {
         if (voiceMiniWidget) voiceMiniWidget.style.display = 'none';
     }
 
-    // Helper para renderizar la cabeza en canvas
-    function buildAvatarBox(headId, isMuted, isMe, size = 25) {
+    // Helper para renderizar la cabeza en canvas (sin recuadro, solo la cabeza)
+    function buildAvatarBox(headId, isMuted, isMe, size = 32) {
         const box = document.createElement('div');
         box.style.width = size + "px";
         box.style.height = size + "px";
-        box.style.background = "#222";
-        box.style.borderRadius = "5px";
+        box.style.background = "transparent";
+        box.style.borderRadius = "0";
         box.style.display = "flex";
         box.style.alignItems = "center";
         box.style.justifyContent = "center";
-        box.style.overflow = "hidden";
-        box.style.border = isMe ? "1px solid #2ecc71" : "1px solid #3498db";
+        box.style.overflow = "visible";
+        box.style.border = "0";
         box.style.position = "relative";
-        if (isMuted) box.style.opacity = "0.5";
+        box.style.flexShrink = "0";
 
         let cHeadId = headId || 'H_D';
         const safeSprites = window.loadedItemSprites || {};
         const dHead = safeSprites[cHeadId] || (typeof headImg !== 'undefined' ? headImg : null);
         
         if (dHead && dHead.complete && dHead.naturalWidth > 0) {
-            const tCanvas = document.createElement('canvas');
-            tCanvas.width = size;
-            tCanvas.height = size;
-            const tCtx = tCanvas.getContext('2d');
-            tCtx.imageSmoothingEnabled = false;
             const frameW = typeof FRAME_WIDTH !== 'undefined' ? FRAME_WIDTH : 32;
             const headFrameH = dHead.height / 4;
-            const zoom = size / 30; 
+            const zoom = size / 30;
             const drawW = frameW * zoom;
             const drawH = headFrameH * zoom;
-            tCtx.drawImage(dHead, 0, 0, frameW, headFrameH, (size - drawW) / 2, (size - drawH) / 2 + (5*zoom), drawW, drawH);
-            box.appendChild(tCanvas);
+            const spec = {
+                img: dHead,
+                sx: 0, sy: 0, sw: frameW, sh: headFrameH,
+                targetW: size, targetH: size,
+                x: (size - drawW) / 2,
+                y: (size - drawH) / 2 + (5 * zoom),
+                w: drawW, h: drawH
+            };
+
+            if (window.AargonPixiIcons) {
+                const img = document.createElement('img');
+                img.width = size;
+                img.height = size;
+                img.style.width = size + 'px';
+                img.style.height = size + 'px';
+                img.style.imageRendering = 'pixelated';
+                window.AargonPixiIcons.setImg(img, spec, true);
+                box.appendChild(img);
+            } else {
+                const tCanvas = document.createElement('canvas');
+                tCanvas.width = size;
+                tCanvas.height = size;
+                const tCtx = tCanvas.getContext('2d');
+                tCtx.imageSmoothingEnabled = false;
+                tCtx.drawImage(dHead, 0, 0, frameW, headFrameH, spec.x, spec.y, drawW, drawH);
+                box.appendChild(tCanvas);
+            }
         } else {
             box.innerHTML = '<span style="color:#fff; font-size:10px;">?</span>';
-        }
-
-        if (isMuted) {
-            const muteIcon = document.createElement('img');
-            muteIcon.src = "items/icons/mic_mute.png";
-            muteIcon.style.cssText = "position:absolute; width:12px; bottom:2px; right:2px; pointer-events:none;";
-            box.appendChild(muteIcon);
         }
 
         return box;
     }
 
     // Helper para la lista grande modal
-    function createRow(name, headId, isMuted, isMe) {
+    function createRow(name, headId, isMuted, isMe, userId) {
         const row = document.createElement('div');
         row.style.display = "flex";
         row.style.alignItems = "center";
         row.style.gap = "10px";
-        row.style.background = "rgba(255,255,255,0.05)";
-        row.style.padding = "8px";
-        row.style.borderRadius = "8px";
-        if (isMuted) row.style.opacity = "0.5";
+        row.style.background = "transparent";
+        row.style.padding = "2px 0";
+        row.style.borderRadius = "0";
 
-        row.appendChild(buildAvatarBox(headId, isMuted, isMe, 25));
+        row.appendChild(buildAvatarBox(headId, isMuted, isMe, 32));
 
         const nameSpan = document.createElement('span');
         nameSpan.style.color = "#fff";
@@ -143,22 +275,19 @@ function updateParticipantsUI() {
         nameSpan.style.flex = "1";
         nameSpan.innerText = name;
 
-        const dot = document.createElement('div');
-        dot.style.width = "8px";
-        dot.style.height = "8px";
-        dot.style.background = isMuted ? "#e74c3c" : "#2ecc71";
-        dot.style.borderRadius = "50%";
-        dot.style.boxShadow = "0 0 5px " + (isMuted ? "#e74c3c" : "#2ecc71");
+        const speaking = isMe ? localSpeaking : (speakingState.get(userId) || false);
+        const status = createVoiceStatusIcon(isMuted, speaking);
 
         row.appendChild(nameSpan);
-        row.appendChild(dot);
+        row.appendChild(status);
         return row;
     }
 
     if (localAudioStream) {
         let myHead = (typeof player !== 'undefined' && player.equipped && player.equipped.head) ? player.equipped.head : 'H_D';
-        if (participantsList) participantsList.appendChild(createRow('Tu ' + (isVoiceMuted ? '(Muteado)' : ''), myHead, isVoiceMuted, true));
-        if (vwHeads) vwHeads.appendChild(buildAvatarBox(myHead, isVoiceMuted, true, 30));
+        const youLabel = (typeof t === 'function') ? t('island.you') : 'Tú';
+        if (participantsList) participantsList.appendChild(createRow(youLabel, myHead, isVoiceMuted, true, 'me'));
+        if (vwHeads) vwHeads.appendChild(buildAvatarBox(myHead, isVoiceMuted, true, 34));
         
         if (vwMute) {
             vwMute.style.background = isVoiceMuted ? "rgba(231, 76, 60, 0.5)" : "#2ecc71";
@@ -168,9 +297,15 @@ function updateParticipantsUI() {
     }
 
     voiceParticipants.forEach((data, uId) => {
-        if (participantsList) participantsList.appendChild(createRow(data.username, data.head, data.isMuted, false));
-        if (vwHeads) vwHeads.appendChild(buildAvatarBox(data.head, data.isMuted, false, 30));
+        if (typeof myId !== 'undefined' && uId === myId) return;
+        if (participantsList) participantsList.appendChild(createRow(data.username, data.head, data.isMuted, false, uId));
+        if (vwHeads) vwHeads.appendChild(buildAvatarBox(data.head, data.isMuted, false, 34));
     });
+
+    const lobbyPlus = document.getElementById('voice-lobby-join');
+    if (lobbyPlus) lobbyPlus.style.display = localAudioStream ? 'none' : 'flex';
+    const lobbyPill = document.querySelector('.voice-lobby-pill');
+    if (lobbyPill) lobbyPill.classList.toggle('connected', !!localAudioStream);
 }
 
 // ==========================================
@@ -217,12 +352,23 @@ if (joinVoiceBtn) {
                 }
 
                 
-                joinVoiceBtn.innerText = "Desconectarse";
-                joinVoiceBtn.style.background = "#e74c3c";
+                const joinLabelOnConnect = document.getElementById('join-voice-label');
+                const joinIconOnConnect = document.getElementById('join-voice-icon');
+                if (joinLabelOnConnect) {
+                    joinLabelOnConnect.textContent = (typeof t === 'function') ? t('island.voiceLeave') : 'Desconectarse';
+                    joinLabelOnConnect.style.display = 'none';
+                }
+                if (joinIconOnConnect) joinIconOnConnect.src = 'items/icons/hang_up.png';
+                joinVoiceBtn.classList.add('connected');
+                joinVoiceBtn.title = (typeof t === 'function') ? t('island.voiceLeave') : 'Desconectarse';
+                joinVoiceBtn.style.background = '';
                 muteVoiceBtn.style.display = "block";
                 isVoiceMuted = false;
-                muteVoiceBtn.innerHTML = '<img src="items/icons/mic.png" style="width:16px; filter: drop-shadow(0 0 5px rgba(255,255,255,0.8))">';
-                muteVoiceBtn.style.background = "#2ecc71"; muteVoiceBtn.style.border = "none";
+                localSpeaking = false;
+                attachVoiceAnalyser('me', localAudioStream);
+                startSpeakingLoop();
+                muteVoiceBtn.innerHTML = '<img src="items/icons/mic.png" style="width:16px; pointer-events:none;">';
+                muteVoiceBtn.style.background = ""; muteVoiceBtn.style.border = "";
 
                 // Avisar al servidor
                 if (typeof ws !== 'undefined' && ws.readyState === WebSocket.OPEN) {
@@ -238,9 +384,19 @@ if (joinVoiceBtn) {
             // DESCONECTAR
             localAudioStream.getTracks().forEach(track => track.stop());
             localAudioStream = null;
-            
-            joinVoiceBtn.innerText = "Conectarse";
-            joinVoiceBtn.style.background = "#3498db";
+            detachVoiceAnalyser('me');
+            localSpeaking = false;
+
+            const joinLabelOffConnect = document.getElementById('join-voice-label');
+            const joinIconOffConnect = document.getElementById('join-voice-icon');
+            if (joinLabelOffConnect) {
+                joinLabelOffConnect.textContent = (typeof t === 'function') ? t('island.voiceJoin') : 'Conectarse';
+                joinLabelOffConnect.style.display = '';
+            }
+            if (joinIconOffConnect) joinIconOffConnect.src = 'items/icons/green_square.png';
+            joinVoiceBtn.classList.remove('connected');
+            joinVoiceBtn.title = (typeof t === 'function') ? t('island.voiceJoin') : 'Conectarse';
+            joinVoiceBtn.style.background = '';
             muteVoiceBtn.style.display = "none";
             
             // Cerrar todas las conexiones peer to peer
@@ -248,6 +404,9 @@ if (joinVoiceBtn) {
                 peerConnections[id].close();
                 delete peerConnections[id];
             }
+            Object.keys(voiceAnalysers).forEach((key) => detachVoiceAnalyser(key));
+            speakingState.clear();
+            localSpeaking = false;
             // NO limpiamos voiceParticipants porque queremos seguir viendo qui�n est� en el lobby
 
             // Avisar al servidor
@@ -268,10 +427,10 @@ if (muteVoiceBtn) {
             
             if (isVoiceMuted) {
                 muteVoiceBtn.innerHTML = '<img src="items/icons/mic_mute.png" style="width:16px; pointer-events:none;">';
-                muteVoiceBtn.style.background = "rgba(231, 76, 60, 0.5)"; muteVoiceBtn.style.border = "1px solid #e74c3c";
+                muteVoiceBtn.style.background = ""; muteVoiceBtn.style.border = "";
             } else {
-                muteVoiceBtn.innerHTML = '<img src="items/icons/mic.png" style="width:16px; pointer-events:none; filter: drop-shadow(0 0 5px rgba(255,255,255,0.8))">';
-                muteVoiceBtn.style.background = "#2ecc71"; muteVoiceBtn.style.border = "none";
+                muteVoiceBtn.innerHTML = '<img src="items/icons/mic.png" style="width:16px; pointer-events:none;">';
+                muteVoiceBtn.style.background = ""; muteVoiceBtn.style.border = "";
             }
             
             // Broadcast mute status to squad
@@ -281,6 +440,23 @@ if (muteVoiceBtn) {
             
             updateParticipantsUI();
         }
+    });
+}
+
+// Discord-like lobby pill: the plus joins the lobby
+const voiceLobbyJoinBtn = document.getElementById('voice-lobby-join');
+if (voiceLobbyJoinBtn && joinVoiceBtn) {
+    voiceLobbyJoinBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!localAudioStream) joinVoiceBtn.click();
+    });
+}
+
+const voiceLobbyPill = document.querySelector('.voice-lobby-pill');
+if (voiceLobbyPill && joinVoiceBtn) {
+    voiceLobbyPill.addEventListener('click', (e) => {
+        if (e.target.closest('#voice-lobby-join')) return;
+        if (!localAudioStream) joinVoiceBtn.click();
     });
 }
 
@@ -320,8 +496,9 @@ async function createPeerConnection(targetId, username, isInitiator, head = 'H_D
             
                         document.body.appendChild(audio);
 
+            attachVoiceAnalyser(targetId, audio.srcObject);
+            startSpeakingLoop();
 
-            
             // Forzar reproduccion para evitar bloqueos de autoplay en iOS
             audio.play().catch(err => console.warn("Autoplay blocked by browser:", err));
             updateParticipantsUI();
@@ -410,11 +587,15 @@ window.handleVoiceLobbyUpdate = (data) => {
             peerConnections[data.userId].close();
             delete peerConnections[data.userId];
         }
+        detachVoiceAnalyser(data.userId);
+        speakingState.delete(data.userId);
         voiceParticipants.delete(data.userId);
         updateParticipantsUI();
     } else if (data.type === 'voice_lobby_state_response') {
-        // Sync full state
+        // Sync full state (never include ourselves: the local row is rendered separately)
+        if (typeof myId !== 'undefined' && myId) voiceParticipants.delete(myId);
         data.members.forEach(member => {
+            if (typeof myId !== 'undefined' && member.userId === myId) return;
             if (!voiceParticipants.has(member.userId)) {
                 voiceParticipants.set(member.userId, { username: member.username, head: member.head, isMuted: member.isMuted });
             } else {
@@ -426,6 +607,8 @@ window.handleVoiceLobbyUpdate = (data) => {
         const currentIds = new Set(data.members.map(m => m.userId));
         for (let uid of voiceParticipants.keys()) {
             if (!currentIds.has(uid) && uid !== (typeof myId !== 'undefined' ? myId : null)) {
+                detachVoiceAnalyser(uid);
+                speakingState.delete(uid);
                 voiceParticipants.delete(uid);
             }
         }

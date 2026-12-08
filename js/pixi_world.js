@@ -1,0 +1,3195 @@
+// =========================================================
+// AARGON PIXI WORLD — Phase 2 (floor/tilemap bridge)
+// Renders the already-baked floor chunks with PixiJS.
+// Canvas2D keeps entities, overhead, effects and UI.
+// If anything fails, renderFrame() returns false and Canvas2D
+// keeps drawing the floor as fallback.
+// =========================================================
+(function () {
+    'use strict';
+
+    var flag = window.AargonRenderer;
+    if (!flag || !flag.isPixi) return;
+
+    var PIXI = null;
+    var app = null;
+    var worldLayer = null;
+    var chunkLayer = null;
+    var groundItemLayer = null;
+    var holeLayer = null;
+    var holeGraphics = null;
+    var ready = false;
+    var propsReady = false;
+    var failed = false;
+    var loading = false;
+
+    var chunkSprites = new Map();     // key -> { sprite, texture, version }
+    var overheadSprites = new Map();  // key -> { sprite, texture, version }
+    var groundItemSprites = new Map(); // item id -> sprite
+    var trashTextures = new Map();     // "sx,sy" -> Texture
+    var trashBaseTexture = null;
+    var hadHoles = false;
+    var entityLayer = null;
+    var entityRecords = new Map();
+    var frameTextureCache = new WeakMap();
+    var entityMode = !!(flag && flag.isPixiEntities);
+    var entitiesReady = false;
+    var overheadLayer = null;
+    var overheadReady = false;
+    var baseLayer = null;
+    var baseRecords = new Map();
+    var baseImageCache = new Map();
+    var basesReady = false;
+    var companionLayer = null;
+    var companionRecords = new Map();
+    var companionsReady = false;
+    var projectileLayer = null;
+    var fxGraphics = null;
+    var fxTopLayer = null;
+    var localMuzzleGraphics = null;
+    var sparkGraphics = null;
+    var dustGraphics = null;
+    var fxReady = false;
+    var hadFx = false;
+    var weatherLayer = null;
+    var nightSprite = null;
+    var nightTexture = null;
+    var rainGraphics = null;
+    var weatherReady = false;
+    var weatherWasActive = false;
+    var nightKey = '';
+    var labelLayer = null;
+    var damageLayer = null;
+    var labelRecords = new Map();
+    var remoteLogoLayer = null;
+    var damageSprites = [];
+    var labelImageCache = new Map();
+    var labelsReady = false;
+    var shopLayer = null;
+    var shopRecords = new Map();
+    var shopsReady = false;
+    var editorOverlayLayer = null;
+    var editorZoneGraphics = null;
+    var editorCollisionGraphics = null;
+    var editorLogicGraphics = null;
+    var editorSelectionGraphics = null;
+    var editorGhostLayer = null;
+    var editorHoverGraphics = null;
+    var editorGridGraphics = null;
+    var editorBaseHitboxGraphics = null;
+    var editorZoneLabelLayer = null;
+    var editorZoneSig = '';
+    var editorTileSig = '';
+    var editorSelectionSig = '';
+    var editorHoverSig = '';
+    var editorGridSig = '';
+    var editorBaseSig = '';
+    var editorTileTextureCache = new Map();
+    var iconDataCache = new Map();
+    var guideGlowGraphics = null;
+    var soccerBallSprite = null;
+    var soccerFallbackGraphics = null;
+    var lastX = null;
+    var lastY = null;
+    var lastZoom = null;
+    var lastW = 0;
+    var lastH = 0;
+    var lastRes = 0;
+    var dirty = true;
+
+    function floorChunks() {
+        return window.AargonFloorChunks || null;
+    }
+
+    function overheadChunksRef() {
+        return window.AargonOverheadChunks || null;
+    }
+
+    function chunkVersion(key) {
+        var versions = window.AargonChunkVersions;
+        return versions ? (versions.get(key) || 0) : 0;
+    }
+
+    function chunkPixelSize() {
+        return (window.CHUNK_SIZE || 32) * (window.TILE_SIZE || 16);
+    }
+
+    function groundItemsRef() {
+        try { return groundItems; } catch (e) { return null; }
+    }
+
+    function digHolesRef() {
+        try { return digHoles; } catch (e) { return null; }
+    }
+
+    function trashImage() {
+        try { return trashSpritesheet; } catch (e) { return null; }
+    }
+
+    function getTrashBaseTexture() {
+        var img = trashImage();
+        if (!img || !img.complete || !img.naturalWidth) return null;
+        if (!trashBaseTexture) {
+            trashBaseTexture = PIXI.Texture.from(img);
+            trashBaseTexture.source.scaleMode = 'nearest';
+        }
+        return trashBaseTexture;
+    }
+
+    function getTrashTexture(sx, sy) {
+        var base = getTrashBaseTexture();
+        if (!base) return null;
+        var key = sx + ',' + sy;
+        var texture = trashTextures.get(key);
+        if (!texture) {
+            texture = new PIXI.Texture({
+                source: base.source,
+                frame: new PIXI.Rectangle(sx, sy, 16, 16)
+            });
+            trashTextures.set(key, texture);
+        }
+        return texture;
+    }
+
+    function syncGroundItems() {
+        var items = groundItemsRef() || {};
+        var alive = new Set();
+
+        for (var id in items) {
+            var item = items[id];
+            if (!item) continue;
+            var texture = getTrashTexture(item.sx || 0, item.sy || 0);
+            if (!texture) continue;
+            alive.add(id);
+
+            var sprite = groundItemSprites.get(id);
+            if (!sprite) {
+                sprite = new PIXI.Sprite(texture);
+                sprite.anchor.set(0.5);
+                sprite.width = 16;
+                sprite.height = 16;
+                sprite.position.set(Number(item.x) || 0, Number(item.y) || 0);
+                groundItemLayer.addChild(sprite);
+                groundItemSprites.set(id, sprite);
+                dirty = true;
+            } else if (sprite.x !== item.x || sprite.y !== item.y || sprite.texture !== texture) {
+                sprite.position.set(Number(item.x) || 0, Number(item.y) || 0);
+                sprite.texture = texture;
+                sprite.width = 16;
+                sprite.height = 16;
+                dirty = true;
+            }
+        }
+
+        groundItemSprites.forEach(function (sprite, id) {
+            if (alive.has(id)) return;
+            groundItemLayer.removeChild(sprite);
+            sprite.destroy();
+            groundItemSprites.delete(id);
+            dirty = true;
+        });
+    }
+
+    function syncHoles() {
+        if (!holeGraphics) return;
+        holeGraphics.clear();
+
+        var holes = digHolesRef() || [];
+        for (var i = 0; i < holes.length; i++) {
+            var hole = holes[i];
+            if (!hole) continue;
+            var fade = Math.max(0, Math.min(1, (hole.life || 0) / 50));
+            if (fade <= 0) continue;
+            holeGraphics
+                .ellipse(Number(hole.x) || 0, Number(hole.y) || 0, 12, 6)
+                .fill({ color: 0x3e2723, alpha: 0.8 * fade })
+                .stroke({ width: 1, color: 0x000000, alpha: 0.5 * fade });
+        }
+
+        if (holes.length > 0 || hadHoles) dirty = true;
+        hadHoles = holes.length > 0;
+    }
+
+    function syncProps() {
+        var items = groundItemsRef() || {};
+        var hasItems = false;
+        for (var id in items) { if (items[id]) { hasItems = true; break; } }
+
+        var img = trashImage();
+        var canDrawItems = !hasItems || (img && img.complete && img.naturalWidth > 0);
+
+        if (!groundItemLayer || !holeLayer) return;
+
+        if (!canDrawItems) {
+            propsReady = false;
+            groundItemLayer.visible = false;
+            holeLayer.visible = false;
+            return;
+        }
+
+        propsReady = true;
+        groundItemLayer.visible = true;
+        holeLayer.visible = true;
+        syncGroundItems();
+        syncHoles();
+    }
+
+    // =========================================================
+    // Entities (Phase 3B, opt-in with ?entities=pixi)
+    // =========================================================
+
+    function localPlayerRef() {
+        try { return player; } catch (e) { return window.player || null; }
+    }
+
+    function otherPlayersRef() {
+        try { return otherPlayers; } catch (e) { return window.otherPlayers || {}; }
+    }
+
+    function skeletonRef() {
+        try { return SKELETON_DATA; } catch (e) { return window.SKELETON_DATA || { states: {}, anchors: {} }; }
+    }
+
+    function bodyImageRef() {
+        try { return bodyImg; } catch (e) { return window.bodyImg || null; }
+    }
+
+    function headImageRef() {
+        try { return headImg; } catch (e) { return window.headImg || null; }
+    }
+
+    function frameWidth() {
+        try { return FRAME_WIDTH; } catch (e) { return 48; }
+    }
+
+    function frameHeight() {
+        try { return FRAME_HEIGHT; } catch (e) { return 64; }
+    }
+
+    function getFrameTexture(img, sx, sy, sw, sh) {
+        if (!img || !img.complete || !img.naturalWidth) return null;
+        var key = sx + ',' + sy + ',' + sw + ',' + sh;
+        var cache = frameTextureCache.get(img);
+        if (!cache) {
+            cache = new Map();
+            frameTextureCache.set(img, cache);
+        }
+        var texture = cache.get(key);
+        if (!texture) {
+            var base = PIXI.Texture.from(img);
+            base.source.scaleMode = 'nearest';
+            texture = new PIXI.Texture({
+                source: base.source,
+                frame: new PIXI.Rectangle(sx, sy, sw, sh)
+            });
+            cache.set(key, texture);
+        }
+        return texture;
+    }
+
+    function renderIcon(spec) {
+        if (!ready || !app || !PIXI || !spec || !spec.img) return null;
+        var img = spec.img;
+        if (!img.complete || !img.naturalWidth) return null;
+
+        var sx = spec.sx || 0;
+        var sy = spec.sy || 0;
+        var sw = spec.sw || img.naturalWidth;
+        var sh = spec.sh || img.naturalHeight;
+        var targetW = Math.max(1, Math.round(spec.targetW || sw));
+        var targetH = Math.max(1, Math.round(spec.targetH || sh));
+        var drawW = spec.w || targetW;
+        var drawH = spec.h || targetH;
+        var x = spec.x || 0;
+        var y = spec.y || 0;
+        var alpha = (spec.alpha === undefined || spec.alpha === null) ? 1 : spec.alpha;
+        var key = [
+            img.src || '', sx, sy, sw, sh,
+            x, y, drawW, drawH, targetW, targetH, alpha
+        ].join('|');
+
+        if (iconDataCache.has(key)) return iconDataCache.get(key);
+
+        var texture = getFrameTexture(img, sx, sy, sw, sh);
+        if (!texture) return null;
+
+        var sprite = new PIXI.Sprite(texture);
+        sprite.position.set(x, y);
+        sprite.width = drawW;
+        sprite.height = drawH;
+        sprite.alpha = alpha;
+
+        var container = new PIXI.Container();
+        container.addChild(sprite);
+
+        var renderTexture = PIXI.RenderTexture.create({
+            width: targetW,
+            height: targetH,
+            resolution: 1
+        });
+
+        try {
+            app.renderer.render({ container: container, target: renderTexture });
+            var canvas = app.renderer.extract.canvas(renderTexture);
+            var dataUrl = canvas.toDataURL('image/png');
+            iconDataCache.set(key, dataUrl);
+            return dataUrl;
+        } catch (e) {
+            console.warn('[AargonPixiWorld] icon render failed:', e && e.message ? e.message : e);
+            return null;
+        } finally {
+            renderTexture.destroy(true);
+            container.destroy({ children: true });
+        }
+    }
+
+    function makeEntityRecord(key, isLocal) {
+        var container = new PIXI.Container();
+        container.sortableChildren = true;
+        container.zIndex = isLocal ? 1000 : 10;
+
+        var mount = new PIXI.Sprite();
+        mount.anchor.set(0);
+        mount.visible = false;
+        mount.zIndex = 0;
+
+        var body = new PIXI.Sprite();
+        body.anchor.set(0);
+        body.visible = false;
+        body.zIndex = 20;
+
+        var head = new PIXI.Sprite();
+        head.anchor.set(0);
+        head.visible = false;
+        head.zIndex = 30;
+
+        var hat = new PIXI.Sprite();
+        hat.anchor.set(0);
+        hat.visible = false;
+        hat.zIndex = 31;
+
+        var accessoryC = new PIXI.Container();
+        accessoryC.zIndex = 10;
+        accessoryC.visible = false;
+        var accessory = new PIXI.Sprite();
+        accessory.anchor.set(0.5);
+        accessoryC.addChild(accessory);
+
+        var weaponC = new PIXI.Container();
+        weaponC.zIndex = 50;
+        weaponC.visible = false;
+        var weapon = new PIXI.Sprite();
+        weapon.anchor.set(0.5);
+        weaponC.addChild(weapon);
+
+        var handC = new PIXI.Container();
+        handC.zIndex = 51;
+        handC.visible = false;
+        var hand = new PIXI.Sprite();
+        hand.anchor.set(0.5);
+        handC.addChild(hand);
+
+        var shield = new PIXI.Graphics();
+        shield.zIndex = 60;
+        shield.visible = false;
+
+        var hit = new PIXI.Graphics();
+        hit.zIndex = 61;
+        hit.visible = false;
+
+        container.addChild(mount, body, head, hat, accessoryC, weaponC, handC, shield, hit);
+        entityLayer.addChild(container);
+
+        return {
+            key: key,
+            isLocal: isLocal,
+            container: container,
+            mount: mount,
+            body: body,
+            head: head,
+            hat: hat,
+            accessoryC: accessoryC,
+            accessory: accessory,
+            weaponC: weaponC,
+            weapon: weapon,
+            handC: handC,
+            hand: hand,
+            shield: shield,
+            hit: hit
+        };
+    }
+
+    function updateEntityRecord(rec, p, isLocal) {
+        if (!p || p.worldX === undefined || p.worldY === undefined) {
+            rec.container.visible = false;
+            return;
+        }
+        rec.container.visible = true;
+
+        var fw = frameWidth();
+        var fh = frameHeight();
+        var dirIdx = Number(p.frameY) || 0;
+        if (dirIdx > 3) dirIdx = 0;
+
+        var currentlyMoving = p.isVisuallyMoving !== undefined ? p.isVisuallyMoving : !!p.isMoving;
+        var isSwimming = !!p.isSwimming;
+        var actualWeapon = p.equippedWeapon;
+        var effectiveWeapon = actualWeapon;
+        var isSitting = !!p.isSitting;
+        var itemInfo = null;
+        var equippedMount = null;
+
+        if (effectiveWeapon && effectiveWeapon !== 'none' && !isSwimming) {
+            itemInfo = window.getCatalogData ? window.getCatalogData(effectiveWeapon) : null;
+            if (itemInfo && itemInfo.category === 'mount') {
+                equippedMount = effectiveWeapon;
+                effectiveWeapon = 'none';
+            }
+        }
+
+        var pYOffset = -12;
+        var mYOffset = 16;
+        var pXOffset = 0;
+        if (itemInfo && itemInfo.category === 'mount') {
+            var config = itemInfo.dirStats && itemInfo.dirStats[dirIdx] ? itemInfo.dirStats[dirIdx] : null;
+            if (config) {
+                if (config.pY !== undefined) pYOffset = Number(config.pY);
+                if (config.mY !== undefined) mYOffset = Number(config.mY);
+                if (config.pX !== undefined) pXOffset = Number(config.pX);
+            }
+        }
+
+        var baseX = Number(p.worldX) || 0;
+        var baseY = Number(p.worldY) || 0;
+        var drawX = baseX;
+        var drawY = baseY;
+        var mountAbove = dirIdx === 0;
+        var mountImage = equippedMount && window.loadedItemSprites ? window.loadedItemSprites[equippedMount] : null;
+        var hasMount = !!(mountImage && mountImage.complete && mountImage.naturalWidth > 0);
+
+        if (hasMount) {
+            var mountFrameX = 0;
+            var currentlyMovingForMount = p.isVisuallyMoving !== undefined ? p.isVisuallyMoving : p.isMoving;
+            if (currentlyMovingForMount) {
+                var syncFrame = Math.floor(Date.now() / 150) % 4;
+                var animMap = [1, 2, 1, 0];
+                mountFrameX = animMap[syncFrame] || 0;
+            }
+            var mountTexture = getFrameTexture(mountImage, mountFrameX * 96, dirIdx * 96, 96, 96);
+            rec.mount.texture = mountTexture;
+            rec.mount.visible = !!mountTexture;
+            rec.mount.position.set(baseX - 48, baseY - 48 + mYOffset);
+            rec.mount.width = 96;
+            rec.mount.height = 96;
+            rec.mount.zIndex = mountAbove ? 40 : 0;
+            isSitting = true;
+            drawX += pXOffset;
+            drawY += pYOffset;
+        } else {
+            rec.mount.visible = false;
+        }
+
+        var equippedBody = (p.equipped && p.equipped.body) ? p.equipped.body : 'body_default';
+        var equippedHead = (p.equipped && p.equipped.head) ? p.equipped.head : 'head_default';
+        var dynBodyImg = (window.loadedItemSprites && window.loadedItemSprites[equippedBody]) ? window.loadedItemSprites[equippedBody] : bodyImageRef();
+        var dynHeadImg = (window.loadedItemSprites && window.loadedItemSprites[equippedHead]) ? window.loadedItemSprites[equippedHead] : headImageRef();
+
+        var state = 'idle';
+        var maxFrames = 4;
+        var displayFrameX = Number(p.frameX) || 0;
+        var reloadProgress = null;
+        var shootProgress = null;
+
+        if (isSitting) {
+            state = 'sit';
+            maxFrames = 1;
+            displayFrameX = 0;
+        } else if (p.isReloading && effectiveWeapon && effectiveWeapon !== 'none') {
+            var reloadClip = window.getAnimClip ? window.getAnimClip('reload') : null;
+            var reloadStats = (window.weaponsDB && window.weaponsDB[effectiveWeapon]) || {};
+            var reloadMs = Math.max(1, Number(reloadStats.reloadTime) || Number(p.reloadDuration) || 1000);
+            var reloadStart = Number(p.reloadStartTime) || 0;
+            reloadProgress = reloadStart
+                ? Math.max(0, Math.min(1, (Date.now() - reloadStart) / reloadMs))
+                : 0;
+            state = 'reload';
+            maxFrames = window.getFrameCount
+                ? window.getFrameCount(effectiveWeapon, 'reload', dirIdx)
+                : (reloadClip ? reloadClip.frames : 8);
+            displayFrameX = Math.min(maxFrames - 1, Math.floor(reloadProgress * maxFrames));
+        } else if (effectiveWeapon && effectiveWeapon !== 'none'
+            && window.WEAPONS && window.WEAPONS[effectiveWeapon]
+            && window.WEAPONS[effectiveWeapon].type === 'ranged'
+            && p.lastShotTime
+            && (Date.now() - p.lastShotTime) < Math.min(180, Number(window.WEAPONS[effectiveWeapon].fireRate) || 300)) {
+            var shootClip = window.getAnimClip ? window.getAnimClip('shoot') : null;
+            var shootMs = Math.max(1, Math.min(180, Number(window.WEAPONS[effectiveWeapon].fireRate) || 300));
+            shootProgress = Math.max(0, Math.min(1, (Date.now() - p.lastShotTime) / shootMs));
+            state = 'shoot';
+            maxFrames = window.getFrameCount
+                ? window.getFrameCount(effectiveWeapon, 'shoot', dirIdx)
+                : (shootClip ? shootClip.frames : 4);
+            displayFrameX = Math.min(maxFrames - 1, Math.floor(shootProgress * maxFrames));
+        } else if (effectiveWeapon && effectiveWeapon !== 'none') {
+            var armedClip = window.getAnimClip
+                ? window.getAnimClip(currentlyMoving ? 'walk_armed' : 'idle_armed')
+                : null;
+            if (currentlyMoving) {
+                state = 'walk_armed';
+                maxFrames = window.getFrameCount
+                    ? window.getFrameCount(effectiveWeapon, 'walk_armed', dirIdx)
+                    : (armedClip ? armedClip.frames : 6);
+            } else {
+                state = 'idle_armed';
+                maxFrames = window.getFrameCount
+                    ? window.getFrameCount(effectiveWeapon, 'idle_armed', dirIdx)
+                    : (armedClip ? armedClip.frames : 8);
+            }
+        } else {
+            state = currentlyMoving ? 'walk_unarmed' : 'idle';
+            maxFrames = currentlyMoving ? 8 : 4;
+        }
+
+        // Skeleton editor preview override: drive state/dir/frame from the timeline.
+        if (p === window.player && window.skelPreviewOverride && window.skelPreviewOverride.active) {
+            var ov = window.skelPreviewOverride;
+            state = ov.state;
+            dirIdx = ov.dir;
+            displayFrameX = ov.frame;
+            maxFrames = Math.max(1, ov.frames || 1);
+        }
+
+        var safeFrameX = ((displayFrameX % maxFrames) + maxFrames) % maxFrames;
+        var skeleton = skeletonRef();
+        var clipConfig = window.getAnimClip
+            ? window.getAnimClip(state)
+            : { bodyState: state, bodyFrame: 'follow' };
+        var bodyState = (ov && ov.bodyState) || clipConfig.bodyState || state;
+        var bodyFrame = (ov && ov.bodyFrame !== undefined)
+            ? ov.bodyFrame
+            : (clipConfig.bodyFrame === 'follow' ? safeFrameX : (Number(clipConfig.bodyFrame) || 0));
+        var baseRow = (skeleton.states && skeleton.states[bodyState]) || 0;
+        var anchorKey = bodyState + '_' + dirIdx + '_' + bodyFrame;
+
+        var frameFloat = safeFrameX;
+        if (ov && ov.animFrameFloat !== undefined) {
+            frameFloat = ov.animFrameFloat;
+        } else if (state === 'reload') {
+            frameFloat = Math.min(maxFrames - 0.0001, (reloadProgress || 0) * maxFrames);
+        } else if (state === 'shoot') {
+            frameFloat = Math.min(maxFrames - 0.0001, (shootProgress || 0) * maxFrames);
+        } else if (window.getAnimFrameFloat) {
+            frameFloat = window.getAnimFrameFloat(p, state, dirIdx, safeFrameX, maxFrames);
+        }
+        var rawAnchors = (skeleton.anchors && skeleton.anchors[anchorKey]) || {};
+        var headAnc = rawAnchors.head || [0, 0];
+        var handAnc = rawAnchors.handR || [12, 12];
+
+        var WOBBLE_PATTERN = [0, 1, 0, -1, 0, 1, 0, -1];
+        var wobbleY = 0;
+        if (isSitting) {
+            wobbleY = WOBBLE_PATTERN[Math.floor(Date.now() / 250) % 8] || 0;
+        } else if (state === 'idle_armed' || (displayFrameX === 0 && !p.isMoving && !p.isVisuallyMoving && effectiveWeapon !== 'none')) {
+            // idle_armed anima el arma por frame; el bob default usa el reloj
+            // original de pared para evitar jitter atado a los frames.
+            wobbleY = WOBBLE_PATTERN[Math.floor(Date.now() / 250) % 8] || 0;
+        } else {
+            wobbleY = WOBBLE_PATTERN[displayFrameX % 8] || 0;
+        }
+
+        // Bob de cabeza/mano: por frame, default automático, o desactivado.
+        var bobMode = window.getBobMode
+            ? window.getBobMode(effectiveWeapon, state, dirIdx)
+            : 'default';
+        if (bobMode === 'frame') {
+            var bobFrame = (window.getInterpMode && window.getInterpMode(effectiveWeapon, state, dirIdx) === 'linear')
+                ? frameFloat
+                : safeFrameX;
+            wobbleY = window.getFrameBobY
+                ? window.getFrameBobY(effectiveWeapon, state, dirIdx, bobFrame)
+                : 0;
+        } else if (bobMode === 'none') {
+            wobbleY = 0;
+        }
+
+        var swimDrop = isSwimming ? 14 : 0;
+        var hideBody = isSwimming;
+        var offsetX = drawX - (fw / 2);
+        var offsetY = drawY - (fh / 2);
+
+        var stats = {};
+        var d = {};
+        var aZ = 1, wZ = 1, hZ = 1;
+        var weaponsDB = window.weaponsDB || {};
+        if (effectiveWeapon && effectiveWeapon !== 'none' && weaponsDB[effectiveWeapon]) {
+            stats = weaponsDB[effectiveWeapon];
+            var baseStats = stats.dirStats ? (stats.dirStats[dirIdx] || stats.dirStats[0] || {}) : {};
+            d = window.getWeaponFrameStatsInterpolated
+                ? window.getWeaponFrameStatsInterpolated(effectiveWeapon, state, dirIdx, frameFloat, baseStats)
+                : (window.getWeaponFrameStats
+                    ? window.getWeaponFrameStats(effectiveWeapon, state, dirIdx, safeFrameX, baseStats)
+                    : baseStats);
+            aZ = d.aZ !== undefined ? d.aZ : 1;
+            wZ = d.wZ !== undefined ? d.wZ : 1;
+            hZ = d.hZ !== undefined ? d.hZ : 1;
+        }
+
+        // Transición entre estados (reload → idle/walk, walk → idle, etc.).
+        var nowTransition = performance.now();
+        var interpChannels = window.getInterpChannels
+            ? window.getInterpChannels(effectiveWeapon, state, dirIdx)
+            : null;
+
+        if (p._animState !== state) {
+            if (p._animState !== undefined && p._lastWeaponStats) {
+                p._animTransitionFrom = p._lastWeaponStats;
+                p._animTransitionFromWobble = Number(p._lastWobbleY) || 0;
+                p._animTransitionStart = nowTransition;
+                p._animTransitionMs = window.getTransitionMs
+                    ? window.getTransitionMs(effectiveWeapon, state, dirIdx)
+                    : 120;
+            }
+            p._animState = state;
+        }
+
+        if (p._animTransitionFrom && p._animTransitionMs > 0) {
+            var transitionT = Math.max(0, Math.min(1, (nowTransition - p._animTransitionStart) / p._animTransitionMs));
+            if (window.blendWeaponStats) {
+                d = window.blendWeaponStats(p._animTransitionFrom, d, transitionT, interpChannels);
+            }
+            wobbleY = p._animTransitionFromWobble + (wobbleY - p._animTransitionFromWobble) * transitionT;
+            if (transitionT >= 1) p._animTransitionFrom = null;
+        }
+
+        p._lastWeaponStats = Object.assign({}, d);
+        p._lastWobbleY = wobbleY;
+
+        var handX = drawX + handAnc[0];
+        var handY = drawY + handAnc[1] + wobbleY;
+
+        var baseAimAngle = 0;
+        var dirM = 1;
+        if (stats.type !== 'ranged') {
+            if (dirIdx === 0) baseAimAngle = Math.PI / 2;
+            else if (dirIdx === 1) { baseAimAngle = Math.PI; dirM = -1; }
+            else if (dirIdx === 3) { baseAimAngle = -Math.PI / 2; dirM = -1; }
+        }
+
+        var currentAnimRot = d.wRot || 0;
+        var stabOffsetX = 0;
+        var stabOffsetY = 0;
+
+        if (p.isSwinging && stats.type !== 'ranged') {
+            var elapsed = Date.now() - (p.swingStartTime || 0);
+            if (elapsed < (p.swingDuration || 200)) {
+                var progress = elapsed / (p.swingDuration || 200);
+                if (stats.id === 'trash_picker') {
+                    var stabDistance = 14;
+                    var stabProgress = Math.sin(progress * Math.PI);
+                    if (dirIdx === 0) stabOffsetY = stabProgress * stabDistance;
+                    else if (dirIdx === 1) stabOffsetX = -stabProgress * stabDistance;
+                    else if (dirIdx === 2) stabOffsetX = stabProgress * stabDistance;
+                    else if (dirIdx === 3) stabOffsetY = -stabProgress * stabDistance;
+                } else {
+                    currentAnimRot += (d.wSwg || 90) * progress;
+                }
+            } else {
+                p.isSwinging = false;
+            }
+        } else if (stats.type === 'ranged') {
+            var timeSinceShot = Date.now() - (p.lastShotTime || 0);
+            var recoilDuration = Math.min(150, (stats.fireRate || 300) / 2);
+            if (timeSinceShot < recoilDuration) {
+                var recoilProgress = timeSinceShot / recoilDuration;
+                var tiltAmount = Math.sin(recoilProgress * Math.PI) * (d.wSwg || 0);
+                currentAnimRot -= tiltAmount * dirM;
+            }
+        }
+
+        var totalWeaponRot = baseAimAngle + (currentAnimRot * dirM * Math.PI / 180);
+
+        var wSprite = effectiveWeapon && window.loadedWeaponSprites ? window.loadedWeaponSprites[effectiveWeapon] : null;
+
+        // Accessory
+        var accVisible = !!(wSprite && wSprite.complete && wSprite.naturalWidth > 0 && !isSitting);
+        rec.accessoryC.visible = accVisible;
+        rec.accessoryC.position.set(offsetX + (d.aX || 0), offsetY + (d.aY || 0));
+        rec.accessoryC.rotation = (d.aRot || 0) * Math.PI / 180;
+        rec.accessoryC.zIndex = aZ ? 50 : 10;
+        if (accVisible) {
+            if (d.wTileX !== undefined && d.wTileX !== null) {
+                rec.accessory.texture = getFrameTexture(wSprite, d.wTileX * 16, (d.wTileY || 0) * 16, 16, 16);
+                rec.accessory.width = 16;
+                rec.accessory.height = 16;
+            } else {
+                rec.accessory.texture = getFrameTexture(wSprite, 48, dirIdx * 64, 48, 64);
+                rec.accessory.width = 48;
+                rec.accessory.height = 64;
+            }
+            rec.accessory.position.set(0, 0);
+        }
+
+        // Body
+        var bodyTexture = !hideBody ? getFrameTexture(dynBodyImg, bodyFrame * fw, (baseRow + dirIdx) * fh, fw, fh) : null;
+        if (bodyTexture) rec.body.texture = bodyTexture;
+        rec.body.visible = !!bodyTexture;
+        rec.body.position.set(offsetX, offsetY);
+        rec.body.width = fw;
+        rec.body.height = fh;
+
+        // Head
+        var headFrameH = dynHeadImg && dynHeadImg.height ? dynHeadImg.height / 4 : 0;
+        var headTexture = headFrameH ? getFrameTexture(dynHeadImg, 0, dirIdx * headFrameH, fw, headFrameH) : null;
+        var finalHeadX = offsetX + headAnc[0];
+        var finalHeadY = offsetY + headAnc[1] + wobbleY + swimDrop;
+        if (headTexture) rec.head.texture = headTexture;
+        rec.head.visible = !!headTexture;
+        rec.head.position.set(finalHeadX, finalHeadY);
+        rec.head.width = fw;
+        rec.head.height = headFrameH;
+
+        // Hat
+        var equippedHat = (p.equipped && p.equipped.hat) ? p.equipped.hat : 'none';
+        var dynHatImg = window.loadedItemSprites ? window.loadedItemSprites[equippedHat] : null;
+        var hatFrameH = dynHatImg && dynHatImg.height ? dynHatImg.height / 4 : 0;
+        var hatTexture = hatFrameH ? getFrameTexture(dynHatImg, 0, dirIdx * hatFrameH, fw, hatFrameH) : null;
+        if (hatTexture) rec.hat.texture = hatTexture;
+        rec.hat.visible = !!hatTexture;
+        rec.hat.position.set(finalHeadX, finalHeadY);
+        rec.hat.width = fw;
+        rec.hat.height = hatFrameH;
+
+        // Weapon
+        var weaponVisible = !!(wSprite && wSprite.complete && wSprite.naturalWidth > 0 && !isSitting);
+        rec.weaponC.visible = weaponVisible;
+        rec.weaponC.position.set(handX + (d.wX || 0) + stabOffsetX, handY + (d.wY || 0) + stabOffsetY);
+        rec.weaponC.rotation = totalWeaponRot;
+        rec.weaponC.zIndex = wZ ? 50 : 10;
+        if (weaponVisible) {
+            rec.weapon.texture = getFrameTexture(wSprite, 0, dirIdx * 64, 48, 64);
+            rec.weapon.width = 48;
+            rec.weapon.height = 64;
+            rec.weapon.position.set(-(stats.pivotX || 0), -(stats.pivotY || 0));
+        }
+
+        // Hand
+        var handVisible = !!(weaponVisible && dynBodyImg && dynBodyImg.complete && dynBodyImg.naturalWidth > 0);
+        rec.handC.visible = handVisible;
+        rec.handC.position.set(rec.weaponC.position.x, rec.weaponC.position.y);
+        rec.handC.rotation = totalWeaponRot;
+        rec.handC.zIndex = hZ ? 51 : 11;
+        if (handVisible) {
+            rec.hand.texture = getFrameTexture(dynBodyImg, (d.tX || 13) * 16, (d.tY || 0) * 16, 16, 16);
+            rec.hand.width = 16;
+            rec.hand.height = 16;
+            rec.hand.position.set(d.hX || 0, d.hY || 0);
+            rec.hand.rotation = (d.hRot || 0) * Math.PI / 180;
+        }
+
+        // Shield
+        var now = Date.now();
+        var shieldVisible = !!(p.shieldUntil && now < p.shieldUntil);
+        rec.shield.visible = shieldVisible;
+        rec.shield.clear();
+        if (shieldVisible) {
+            var shieldRemaining = p.shieldUntil - now;
+            var shieldTotal = 2000;
+            var pulse = Math.abs(Math.sin(now / 150));
+            var shieldAlpha = (shieldRemaining / shieldTotal) * 0.55 * pulse;
+            var radius = (fw / 2 + 4);
+            rec.shield.position.set(drawX, drawY);
+            rec.shield.circle(0, 0, radius).stroke({ width: 2.5, color: 0x00cfff, alpha: Math.max(0.08, shieldAlpha) });
+            rec.shield.circle(0, 0, radius).fill({ color: 0x00cfff, alpha: Math.max(0.02, shieldAlpha * 0.4) });
+        }
+
+        // Hit flash
+        var timeSinceHit = now - (p.lastHitTime || 0);
+        var isHit = timeSinceHit < 150;
+        rec.hit.visible = !!(isHit && !p.isDead);
+        rec.hit.clear();
+        if (rec.hit.visible) {
+            rec.hit.position.set(drawX, drawY);
+            rec.hit.circle(0, 0, 12).fill({ color: 0xff0000, alpha: 0.5 });
+        }
+        rec.container.alpha = p.isDead ? 0.3 : (isHit ? 0.6 : 1);
+
+        // Dust snapshots (fx_dust.js still consumes these)
+        try {
+            var snap = { parts: [] };
+            if (dynBodyImg && dynBodyImg.complete && dynBodyImg.naturalWidth > 0) {
+                snap.parts.push({
+                    img: dynBodyImg,
+                    sx: bodyFrame * fw,
+                    sy: (baseRow + dirIdx) * fh,
+                    sw: fw,
+                    sh: fh,
+                    ox: -(fw / 2),
+                    oy: -(fh / 2)
+                });
+            }
+            if (dynHeadImg && dynHeadImg.complete && dynHeadImg.naturalWidth > 0) {
+                snap.parts.push({
+                    img: dynHeadImg,
+                    sx: 0,
+                    sy: dirIdx * headFrameH,
+                    sw: fw,
+                    sh: headFrameH,
+                    ox: headAnc[0],
+                    oy: headAnc[1] + wobbleY
+                });
+            }
+            if (dynHatImg && dynHatImg.complete && dynHatImg.naturalWidth > 0) {
+                snap.parts.push({
+                    img: dynHatImg,
+                    sx: 0,
+                    sy: dirIdx * hatFrameH,
+                    sw: fw,
+                    sh: hatFrameH,
+                    ox: headAnc[0],
+                    oy: headAnc[1] + wobbleY
+                });
+            }
+            if (snap.parts.length) p.__dustSnap = snap;
+        } catch (e) { }
+
+        if (typeof rec.container.sortChildren === 'function') rec.container.sortChildren();
+    }
+
+    function getEntityRecord(key, isLocal) {
+        var rec = entityRecords.get(key);
+        if (!rec) {
+            rec = makeEntityRecord(key, isLocal);
+            entityRecords.set(key, rec);
+        }
+        return rec;
+    }
+
+    function getBaseImage(src) {
+        if (!src) return null;
+        var img = baseImageCache.get(src);
+        if (!img) {
+            img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.src = src;
+            baseImageCache.set(src, img);
+        }
+        return img;
+    }
+
+    function getBaseList() {
+        try {
+            if (typeof getAllTurfBases === 'function') return getAllTurfBases() || [];
+        } catch (e) { }
+        try { return centralBase ? [centralBase] : []; } catch (e) { return []; }
+    }
+
+    function makeBaseRecord(key) {
+        var container = new PIXI.Container();
+        var shadow = new PIXI.Graphics();
+        var sprite = new PIXI.Sprite();
+        sprite.anchor.set(0.5);
+        var bar = new PIXI.Graphics();
+        var label = new PIXI.Text({
+            text: '',
+            style: {
+                fontFamily: 'sans-serif',
+                fontSize: 8,
+                fontWeight: 'bold',
+                fill: '#ffffff',
+                stroke: '#000000',
+                strokeThickness: 3,
+                align: 'center'
+            }
+        });
+        label.anchor.set(0.5);
+        label.resolution = 2;
+
+        container.addChild(shadow, sprite, bar, label);
+        baseLayer.addChild(container);
+        return { key: key, container: container, shadow: shadow, sprite: sprite, bar: bar, label: label, lastLabel: '', lastHp: null };
+    }
+
+    function updateBaseRecord(rec, base) {
+        var now = Date.now();
+        var isHover = (base.isHover !== false && base.hasHover !== false);
+        var hoverY = isHover ? Math.sin(now / 300) * 5 : 0;
+        var wx = Number(base.worldX) || 0;
+        var wy = Number(base.worldY) || 0;
+        var offsetX = Number(base.spriteOffsetX) || 0;
+        var offsetY = Number(base.spriteOffsetY) || 0;
+
+        var timeSinceBaseHit = now - (base.lastHitTime || 0);
+        var isUnderAttack = timeSinceBaseHit < 30000;
+        var activeSrc = (isUnderAttack && base.srcHit) ? base.srcHit : base.srcIdle;
+
+        rec.shadow.clear();
+        rec.shadow.position.set(wx, wy + 8);
+        rec.shadow.ellipse(0, 0, 14, 5).fill({ color: 0x000000, alpha: 0.5 });
+
+        if (!activeSrc) {
+            rec.sprite.visible = false;
+            rec.bar.visible = false;
+            rec.label.visible = false;
+            rec.container.visible = true;
+            return;
+        }
+
+        var img = getBaseImage(activeSrc);
+        if ((!img || !img.complete || !img.naturalWidth) && activeSrc !== base.srcIdle && base.srcIdle) {
+            activeSrc = base.srcIdle;
+            img = getBaseImage(activeSrc);
+        }
+        if (!img || !img.complete || !img.naturalWidth) {
+            rec.sprite.visible = false;
+            rec.bar.visible = false;
+            rec.label.visible = false;
+            return;
+        }
+
+        var frameW = base.frameWidth || 0;
+        var frameH = base.frameHeight || 0;
+        var totalFrames = base.frameCount || 0;
+        var nw = img.naturalWidth;
+        var nh = img.naturalHeight;
+
+        if (!frameW || !frameH) {
+            if (totalFrames > 0) {
+                frameW = Math.floor(nw / totalFrames);
+                frameH = nh;
+            } else if (nw === 768 && nh === 112) {
+                frameW = 128;
+                frameH = 112;
+                totalFrames = 6;
+            } else if (nw >= nh && nw % nh === 0) {
+                frameW = nh;
+                frameH = nh;
+                totalFrames = Math.max(1, Math.floor(nw / frameW));
+            } else {
+                frameH = nh || 64;
+                frameW = frameH;
+                totalFrames = Math.max(1, Math.floor(nw / frameW));
+            }
+        } else if (!totalFrames) {
+            totalFrames = Math.max(1, Math.floor(nw / frameW));
+        }
+
+        var baseSpeed = base.animSpeed || 150;
+        var animSpeed = isUnderAttack ? Math.max(50, Math.floor(baseSpeed * 0.65)) : baseSpeed;
+        var currentFrameX = 0;
+        if (totalFrames > 1) {
+            currentFrameX = Math.floor((now / animSpeed) % totalFrames) * frameW;
+        }
+
+        var renderScale = base.renderScale || 1.0;
+        var finalW = frameW * renderScale;
+        var finalH = frameH * renderScale;
+
+        var texture = getFrameTexture(img, currentFrameX, 0, frameW, frameH);
+        if (texture) rec.sprite.texture = texture;
+        rec.sprite.visible = !!texture;
+        rec.sprite.width = finalW;
+        rec.sprite.height = finalH;
+        rec.sprite.position.set(wx + offsetX, wy + hoverY - 10 + offsetY);
+
+        var barW = Math.max(50, Math.min(100, (base.frameWidth || 64) * 0.75));
+        var barH = 6;
+        var barX = wx - (barW / 2);
+        var barY = wy - (finalH / 2) - 14 + hoverY + offsetY;
+        var baseHp = Number(base.hp) || 0;
+        var baseMaxHp = Number(base.maxHp) || 100;
+        var hpPercent = Math.max(0, Math.min(1, baseHp / baseMaxHp));
+        var barColor = hpPercent < 0.3 ? 0xe74c3c : (isUnderAttack ? 0xe67e22 : 0x3498db);
+
+        rec.bar.visible = true;
+        rec.bar.clear();
+        rec.bar.rect(barX, barY, barW, barH).fill({ color: 0x000000, alpha: 0.8 });
+        rec.bar.rect(barX, barY, barW * hpPercent, barH).fill({ color: barColor, alpha: 1 });
+
+        var status = (base.name || 'Base').toUpperCase();
+        if (base.currentOwnerSquadId) {
+            status = (base.name || 'Base') + ': ' + String(base.currentOwnerSquadId).toUpperCase();
+        }
+        status += ' - ' + Math.floor(baseHp) + '/' + baseMaxHp;
+
+        if (status !== rec.lastLabel) {
+            rec.lastLabel = status;
+            rec.label.text = status;
+        }
+        rec.label.visible = true;
+        rec.label.position.set(wx, barY - 4);
+        rec.container.visible = true;
+    }
+
+    function syncBases() {
+        if (!baseLayer) return;
+
+        var bases = getBaseList();
+        if (!bases.length) {
+            basesReady = true;
+            baseLayer.visible = true;
+            baseRecords.forEach(function (rec) {
+                if (rec.container.parent) rec.container.parent.removeChild(rec.container);
+                rec.container.destroy({ children: true });
+            });
+            baseRecords.clear();
+            return;
+        }
+
+        var allReady = true;
+        for (var i = 0; i < bases.length; i++) {
+            var base = bases[i];
+            if (!base) continue;
+            // Load both variants once so an attack does not switch layers.
+            if (base.srcHit) getBaseImage(base.srcHit);
+            if (!base.srcIdle) { allReady = false; break; }
+            var idleImg = getBaseImage(base.srcIdle);
+            if (!idleImg || !idleImg.complete || !idleImg.naturalWidth) { allReady = false; break; }
+        }
+
+        if (!allReady) {
+            basesReady = false;
+            baseLayer.visible = false;
+            return;
+        }
+
+        basesReady = true;
+        baseLayer.visible = true;
+        var active = new Set();
+
+        for (var b = 0; b < bases.length; b++) {
+            var baseObj = bases[b];
+            if (!baseObj) continue;
+            var key = String(baseObj.turfId || baseObj.id || ('base_' + b));
+            active.add(key);
+            var rec = baseRecords.get(key);
+            if (!rec) {
+                rec = makeBaseRecord(key);
+                baseRecords.set(key, rec);
+            }
+            updateBaseRecord(rec, baseObj);
+        }
+
+        baseRecords.forEach(function (rec, key) {
+            if (active.has(key)) return;
+            if (rec.container.parent) rec.container.parent.removeChild(rec.container);
+            rec.container.destroy({ children: true });
+            baseRecords.delete(key);
+        });
+
+        dirty = true;
+    }
+
+    function ownerCompanions(owner) {
+        var list = Array.isArray(owner.companions) ? owner.companions.filter(Boolean) : [];
+        if (list.length === 0 && owner.equipped && owner.equipped.companion && owner.equipped.companion !== 'none') {
+            list = [owner.equipped.companion];
+        }
+        return list;
+    }
+
+    function companionImage(id) {
+        if (!id || !window.loadedItemSprites) return null;
+        return window.loadedItemSprites[id] || null;
+    }
+
+    function makeCompanionRecord(key) {
+        var sprite = new PIXI.Sprite();
+        sprite.anchor.set(0.5);
+        sprite.width = 32;
+        sprite.height = 32;
+        companionLayer.addChild(sprite);
+        return { key: key, sprite: sprite };
+    }
+
+    function updateCompanionRecord(rec, owner, img, i, isLocal) {
+        var now = Date.now();
+        if (!owner._compStates) owner._compStates = [];
+        var st = owner._compStates[i] || (owner._compStates[i] = {});
+
+        var offs = [[0, -24], [24, 0], [-24, 0], [0, 24]];
+        var ownerDir = Math.max(0, Math.min(3, owner.frameY || 0));
+        var ow = Number(owner.worldX) || 0;
+        var oh = Number(owner.worldY) || 0;
+        var cinematic = isLocal && window.guide && window.guide.phase !== 'idle';
+        var gw = isLocal && window.guide ? window.guide.walk : null;
+        var walking = !!(gw && gw.active);
+        var holding = isLocal && !!(window.guide && window.guide.hold);
+
+        if (walking) {
+            var speed = 2.2;
+            var distToPlayer = Math.hypot(ow - gw.bx, oh - gw.by);
+            var distToTarget = Math.hypot(gw.tx - gw.bx, gw.ty - gw.by);
+            var nowMs = Date.now();
+            var wx = gw.tx, wy = gw.ty;
+
+            if (gw.path && gw.path.length) {
+                if (gw.pathIdx === undefined) gw.pathIdx = 0;
+                if (gw.pathIdx < gw.path.length) {
+                    wx = gw.path[gw.pathIdx].x;
+                    wy = gw.path[gw.pathIdx].y;
+                    if (Math.hypot(wx - gw.bx, wy - gw.by) < 7) gw.pathIdx++;
+                }
+            }
+
+            if (distToTarget < 10) {
+                gw.active = false;
+                if (gw.holdAtEnd) window.guide.hold = { x: gw.tx, y: gw.ty };
+                if (typeof gw.onArrive === 'function') {
+                    var onArrive = gw.onArrive;
+                    gw.onArrive = null;
+                    onArrive();
+                } else {
+                    var box = document.getElementById('guide-dialog');
+                    if (box) box.style.display = 'block';
+                    if (typeof window.playGuideLine === 'function') window.playGuideLine('arrival');
+                }
+            } else if (distToPlayer > 220) {
+                if (!gw.waitStart) gw.waitStart = nowMs;
+                if ((nowMs - gw.waitStart) > 5000 && !gw.hurryShown) {
+                    gw.hurryShown = true;
+                    if (typeof window.showGuideHurry === 'function') window.showGuideHurry();
+                }
+                gw.mdx = 0;
+                gw.mdy = 0;
+            } else {
+                if (gw.waitStart && distToPlayer < 170) {
+                    gw.waitStart = 0;
+                    gw.hurryShown = false;
+                }
+                if (!gw.waitStart && typeof guideStep === 'function') {
+                    var step = guideStep(gw.bx, gw.by, wx, wy, speed);
+                    if (step) {
+                        gw.bx = step.x;
+                        gw.by = step.y;
+                        gw.mdx = step.dx;
+                        gw.mdy = step.dy;
+                    } else {
+                        gw.mdx = 0;
+                        gw.mdy = 0;
+                    }
+                    if (Math.hypot(gw.bx - (gw.stuckX || gw.bx), gw.by - (gw.stuckY || gw.by)) > 2) {
+                        gw.stuckX = gw.bx;
+                        gw.stuckY = gw.by;
+                        gw.stuckT = nowMs;
+                    } else if (nowMs - (gw.stuckT || nowMs) > 2500) {
+                        try {
+                            if (typeof _guideFindPathAuto === 'function') {
+                                gw.path = _guideFindPathAuto(gw.bx, gw.by, gw.tx, gw.ty);
+                                gw.pathIdx = 0;
+                            }
+                        } catch (e) { }
+                        gw.stuckT = nowMs;
+                        gw.stuckX = gw.bx;
+                        gw.stuckY = gw.by;
+                    }
+                }
+            }
+        }
+
+        var spread = i * 18;
+        var twx, twy;
+        if (owner.isMoving) {
+            var off = offs[ownerDir];
+            var px = off[1] !== 0 ? (i % 2 === 0 ? 1 : -1) : 0;
+            var py = off[0] !== 0 ? (i % 2 === 0 ? 1 : -1) : 0;
+            twx = ow + off[0] + px * spread;
+            twy = oh + off[1] + py * spread;
+            st.idleSince = now;
+            st.roamTarget = null;
+        } else {
+            if (!st.idleSince) st.idleSince = now;
+            if (now - st.idleSince > 900) {
+                if (!st.roamTarget || now > (st.roamUntil || 0)) {
+                    var tx, ty, tries = 0;
+                    do {
+                        var ang = Math.random() * Math.PI * 2;
+                        var rad = 20 + Math.random() * 18;
+                        tx = ow + Math.cos(ang) * rad;
+                        ty = oh + Math.sin(ang) * rad;
+                        tries++;
+                    } while (typeof guideCollides === 'function' && guideCollides(tx, ty) && tries < 10);
+                    st.roamTarget = { x: tx, y: ty };
+                    st.roamUntil = now + 1200 + Math.random() * 1800;
+                }
+                twx = st.roamTarget.x;
+                twy = st.roamTarget.y;
+            } else {
+                twx = (st.wx !== undefined) ? st.wx : ow;
+                twy = (st.wy !== undefined) ? st.wy : (oh - 20 - i * 14);
+            }
+        }
+
+        var forceFace = null;
+        if (holding && i === 0) {
+            twx = window.guide.hold.x;
+            twy = window.guide.hold.y;
+        } else if (cinematic && i === 0) {
+            twx = ow + 22;
+            twy = oh;
+            forceFace = 1;
+        } else if (walking && i === 0) {
+            twx = gw.bx;
+            twy = gw.by;
+            var mdx = (gw.mdx !== undefined) ? gw.mdx : (gw.tx - gw.bx);
+            var mdy = (gw.mdy !== undefined) ? gw.mdy : (gw.ty - gw.by);
+            if (Math.abs(mdx) > 0.2 || Math.abs(mdy) > 0.2) {
+                forceFace = (Math.abs(mdx) >= Math.abs(mdy)) ? (mdx >= 0 ? 2 : 1) : (mdy >= 0 ? 0 : 3);
+            }
+        }
+
+        if (st.wx === undefined) { st.wx = twx; st.wy = twy; }
+        var idleRoam = (!owner.isMoving && !cinematic && !walking && !holding);
+        if (idleRoam) {
+            var ddx = twx - st.wx, ddy = twy - st.wy;
+            var dd = Math.hypot(ddx, ddy);
+            if (dd > 0.4) {
+                var sl = Math.min(1.2, dd);
+                var nx = st.wx + (ddx / dd) * sl;
+                var ny = st.wy + (ddy / dd) * sl;
+                if (typeof guideCollides !== 'function' || !guideCollides(nx, ny)) {
+                    st.wx = nx;
+                    st.wy = ny;
+                } else {
+                    st.roamTarget = null;
+                    st.roamUntil = 0;
+                }
+            }
+        } else {
+            var lerp = holding ? 0.3 : (cinematic ? 0.25 : (walking ? 1 : (owner.isMoving ? 0.16 : 0.06)));
+            st.wx += (twx - st.wx) * lerp;
+            st.wy += (twy - st.wy) * lerp;
+        }
+
+        var minDist = 16;
+        var ox = ow - st.wx, oy = oh - st.wy;
+        var od = Math.hypot(ox, oy);
+        if (od < minDist && od > 0.001) {
+            st.wx = ow - (ox / od) * minDist;
+            st.wy = oh - (oy / od) * minDist;
+        }
+
+        var cdir = ownerDir;
+        if (!owner.isMoving) {
+            var dxv = twx - st.wx, dyv = twy - st.wy;
+            if (Math.abs(dxv) > 0.5 || Math.abs(dyv) > 0.5) {
+                if (Math.abs(dxv) >= Math.abs(dyv)) cdir = dxv >= 0 ? 2 : 1;
+                else cdir = dyv >= 0 ? 0 : 3;
+            }
+        }
+        if (forceFace !== null) cdir = forceFace;
+
+        var FRAME = 32;
+        var cols = Math.max(1, Math.floor(img.naturalWidth / FRAME));
+        var rows = Math.max(1, Math.floor(img.naturalHeight / FRAME));
+        var row = Math.min(cdir, rows - 1);
+        var frame = Math.floor((now + i * 180) / 120) % cols;
+        var texture = getFrameTexture(img, frame * FRAME, row * FRAME, FRAME, FRAME);
+
+        rec.sprite.texture = texture;
+        rec.sprite.visible = !!texture;
+        rec.sprite.width = 32;
+        rec.sprite.height = 32;
+        rec.sprite.position.set(st.wx, st.wy);
+    }
+
+    function projectilesRef() {
+        try { return projectiles; } catch (e) { return window.projectiles || []; }
+    }
+
+    function worldMapRef() {
+        try { return worldMap; } catch (e) { return window.worldMap || null; }
+    }
+
+    function mapKeyRef(x, y, l) {
+        try { return getMapKey(x, y, l); } catch (e) { return x + ',' + y + ',' + l; }
+    }
+
+    function tileSizeRef() {
+        try { return TILE_SIZE; } catch (e) { return window.TILE_SIZE || 16; }
+    }
+
+    function syncShops(state) {
+        if (!shopLayer) return;
+        var map = worldMapRef();
+        if (!map) { shopsReady = false; shopLayer.visible = false; return; }
+
+        var w = Math.max(1, Number(state.screenW) || window.innerWidth);
+        var h = Math.max(1, Number(state.screenH) || window.innerHeight);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var worldX = Number(state.worldX) || 0;
+        var worldY = Number(state.worldY) || 0;
+        var TS = tileSizeRef();
+        var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - 1;
+        var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + 1;
+        var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - 1;
+        var endRow = Math.floor((worldY + (h / zoom / 2)) / TS) + 1;
+
+        var active = new Set();
+        var allReady = true;
+
+        for (var gy = startRow; gy <= endRow; gy++) {
+            for (var gx = startCol; gx <= endCol; gx++) {
+                var key = mapKeyRef(gx, gy, 15);
+                var tile = map.get(key);
+                if (!tile || tile.triggerType !== 'shop' || !tile.itemId) continue;
+
+                var img = window.loadedItemSprites ? window.loadedItemSprites[tile.itemId] : null;
+                if (!img || !img.complete || !img.naturalWidth) { allReady = false; continue; }
+
+                active.add(key);
+                var rec = shopRecords.get(key);
+                if (!rec) {
+                    var sprite = new PIXI.Sprite();
+                    sprite.anchor.set(0.5);
+                    var price = new PIXI.Text({
+                        text: '',
+                        style: {
+                            fontFamily: 'sans-serif',
+                            fontSize: 6,
+                            fontWeight: '900',
+                            fill: '#f1c40f',
+                            stroke: '#000000',
+                            strokeThickness: 2,
+                            align: 'center'
+                        }
+                    });
+                    price.anchor.set(0.5, 1);
+                    price.resolution = 2;
+                    shopLayer.addChild(sprite, price);
+                    rec = { key: key, sprite: sprite, price: price, lastPrice: null };
+                    shopRecords.set(key, rec);
+                    dirty = true;
+                }
+
+                var isMount = (img.naturalWidth === 384 && img.naturalHeight === 384);
+                var sW = isMount ? 96 : 48;
+                var sH = isMount ? 96 : 64;
+                var renderScale = 0.9;
+                var frameY = tile.itemRow || 0;
+                var texture = getFrameTexture(img, 0, frameY * sH, sW, sH);
+                rec.sprite.texture = texture;
+                rec.sprite.width = sW * renderScale;
+                rec.sprite.height = sH * renderScale;
+                rec.sprite.position.set(
+                    gx * TS + (TS / 2) + (tile.shelfX || 0),
+                    gy * TS + TS - ((sH * renderScale) / 2) - 4 + (tile.shelfY || 0)
+                );
+
+                var stats = (window.weaponsDB && window.weaponsDB[tile.itemId])
+                    || (window.MASTER_CATALOG && window.MASTER_CATALOG[tile.itemId])
+                    || {};
+                if (stats.price !== undefined) {
+                    var priceText = '$' + stats.price;
+                    if (rec.lastPrice !== priceText) {
+                        rec.lastPrice = priceText;
+                        rec.price.text = priceText;
+                    }
+                    rec.price.visible = true;
+                    rec.price.position.set(gx * TS + (TS / 2), gy * TS + TS + 5);
+                } else {
+                    rec.price.visible = false;
+                }
+            }
+        }
+
+        shopRecords.forEach(function (rec, key) {
+            if (active.has(key)) return;
+            if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+            rec.sprite.destroy();
+            if (rec.price.parent) rec.price.parent.removeChild(rec.price);
+            rec.price.destroy();
+            shopRecords.delete(key);
+            dirty = true;
+        });
+
+        var editorPixi = !!(window.AargonEditorPixiActive && typeof editMode !== 'undefined' && editMode);
+        var layer15Hidden = editorPixi &&
+            typeof hiddenLayers !== 'undefined' &&
+            hiddenLayers.has &&
+            hiddenLayers.has(15);
+
+        if (layer15Hidden) {
+            shopsReady = true;
+            shopLayer.visible = false;
+            return;
+        }
+
+        var editorActiveLayer = (editorPixi && typeof activeLayer !== 'undefined') ? activeLayer : 15;
+        shopLayer.alpha = (editorPixi && editorActiveLayer !== 15) ? 0.3 : 1;
+        shopsReady = allReady;
+        shopLayer.visible = allReady;
+    }
+
+    function pixiColor(value, fallback) {
+        try { return new PIXI.Color(value || fallback).toNumber(); } catch (e) { return fallback; }
+    }
+
+    function hitSparksRef() {
+        try { return hitSparks; } catch (e) { return window.hitSparks || []; }
+    }
+
+    function dustPoolRef() {
+        return window.dustPool || [];
+    }
+
+    function syncFx() {
+        if (!fxGraphics || !localMuzzleGraphics) return;
+        fxGraphics.clear();
+        localMuzzleGraphics.clear();
+        if (guideGlowGraphics) guideGlowGraphics.clear();
+
+        var any = false;
+
+        if (guideGlowGraphics && window.guide && window.guide.itemGlow) {
+            var gt = window.guide.itemGlow;
+            var TS = tileSizeRef();
+            var gx = (Number(gt.tx) || 0) * TS + (TS / 2);
+            var gy = (Number(gt.ty) || 0) * TS + (TS / 2);
+            var pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+            var rad = 11 + pulse * 6;
+            guideGlowGraphics.circle(gx, gy, rad).stroke({
+                width: 2,
+                color: 0xf1c40f,
+                alpha: 0.55 + pulse * 0.45
+            });
+            any = true;
+        }
+        var list = projectilesRef() || [];
+
+        for (var i = 0; i < list.length; i++) {
+            var p = list[i];
+            if (!p || !p.active) continue;
+            any = true;
+
+            var color = pixiColor(p.color, 0xf1c40f);
+            var vMag = Math.hypot(p.vx || 0, p.vy || 0);
+            var x = Number(p.x) || 0;
+            var y = Number(p.y) || 0;
+
+            if (vMag > 0.1) {
+                var dirX = p.vx / vMag;
+                var dirY = p.vy / vMag;
+                var trailLen = Math.min(10, vMag * 1.5);
+                fxGraphics.circle(x, y, 4.2).fill({ color: color, alpha: 0.16 });
+                fxGraphics
+                    .moveTo(x, y)
+                    .lineTo(x - dirX * trailLen, y - dirY * trailLen)
+                    .stroke({ width: 2.2, color: color, alpha: 1, cap: 'round' });
+                fxGraphics.circle(x, y, 1.8).fill({ color: 0xffffff, alpha: 1 });
+            } else {
+                fxGraphics.circle(x, y, 5).fill({ color: color, alpha: 0.18 });
+                fxGraphics.circle(x, y, 3).fill({ color: color, alpha: 1 });
+            }
+        }
+
+        // Local muzzle flash (same 50 ms window as Canvas2D).
+        var local = localPlayerRef();
+        if (local && local.equippedWeapon && local.equippedWeapon !== 'none' && (Date.now() - (typeof lastShotTime !== 'undefined' ? lastShotTime : 0)) < 50) {
+            var weapons = window.WEAPONS || window.weaponsDB || {};
+            var stats = weapons[local.equippedWeapon];
+            if (stats && stats.type === 'ranged') {
+                any = true;
+                var dir = Math.max(0, Math.min(3, local.frameY || 0));
+                var d = stats.dirStats ? (stats.dirStats[dir] || stats.dirStats[0] || {}) : {};
+                var mx = (Number(local.worldX) || 0) + (d.hitX || 0);
+                var my = (Number(local.worldY) || 0) + (d.hitY || 0);
+                var col = pixiColor(stats.color, 0xffcc00);
+                localMuzzleGraphics.circle(mx, my, 12).fill({ color: col, alpha: 0.2 });
+                localMuzzleGraphics.circle(mx, my, 8).fill({ color: col, alpha: 1 });
+                localMuzzleGraphics.circle(mx, my, 3).fill({ color: 0xffffff, alpha: 0.95 });
+            }
+        }
+
+        // Hit sparks
+        sparkGraphics.clear();
+        var sparks = hitSparksRef() || [];
+        for (var s = 0; s < sparks.length; s++) {
+            var spark = sparks[s];
+            if (!spark || !spark.active) continue;
+            spark.life--;
+            if (spark.life <= 0) {
+                spark.active = false;
+                continue;
+            }
+            any = true;
+            var sAlpha = Math.max(0, spark.life / spark.maxLife);
+            var sRadius = (1 - (spark.life / spark.maxLife)) * 12;
+            var sx = Number(spark.x) || 0;
+            var sy = Number(spark.y) || 0;
+            sparkGraphics.circle(sx, sy, sRadius).stroke({ width: 2, color: 0xffffff, alpha: sAlpha });
+            sparkGraphics.circle(sx, sy, sRadius * 0.5).fill({ color: pixiColor(spark.color, 0xffffff), alpha: sAlpha });
+        }
+
+        // Dust (1px pixel particles)
+        dustGraphics.clear();
+        var dust = dustPoolRef() || [];
+        for (var d = 0; d < dust.length; d++) {
+            var dp = dust[d];
+            if (!dp || !dp.active) continue;
+            dp.life--;
+            if (dp.life <= 0) {
+                dp.active = false;
+                continue;
+            }
+            if (!dp.rest) {
+                dp.vy += dp.gravity;
+                dp.x += dp.vx;
+                dp.y += dp.vy;
+                dp.vx *= 0.985;
+                if (dp.y >= dp.groundY) {
+                    dp.y = dp.groundY;
+                    dp.rest = true;
+                }
+            }
+            any = true;
+            var fadeStart = dp.maxLife * 0.4;
+            var dAlpha = dp.life < fadeStart ? Math.max(0, dp.life / fadeStart) : 1;
+            dustGraphics.rect(Number(dp.x) || 0, Number(dp.y) || 0, 1, 1).fill({ color: pixiColor(dp.color, 0xffffff), alpha: dAlpha });
+        }
+
+        if (any) {
+            dirty = true;
+            hadFx = true;
+        } else if (hadFx) {
+            dirty = true;
+            hadFx = false;
+        }
+    }
+
+    function makeNightTexture(w, h, zoom) {
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w));
+        canvas.height = Math.max(1, Math.round(h));
+        var ctx = canvas.getContext('2d');
+        var cx = canvas.width / 2;
+        var cy = canvas.height / 2 - (20 * zoom);
+
+        var grad = ctx.createRadialGradient(cx, cy, 40 * zoom, cx, cy, 300 * zoom);
+        grad.addColorStop(0, 'rgba(10, 15, 40, 0.05)');
+        grad.addColorStop(0.5, 'rgba(10, 15, 40, 0.6)');
+        grad.addColorStop(1, 'rgba(5, 5, 20, 0.9)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        if (nightTexture) nightTexture.destroy(true);
+        nightTexture = PIXI.Texture.from(canvas);
+        nightTexture.source.scaleMode = 'linear';
+
+        if (!nightSprite) {
+            nightSprite = new PIXI.Sprite(nightTexture);
+            weatherLayer.addChildAt(nightSprite, 0);
+        } else {
+            nightSprite.texture = nightTexture;
+        }
+        nightSprite.position.set(0, 0);
+        nightSprite.width = canvas.width;
+        nightSprite.height = canvas.height;
+    }
+
+    function syncSoccer() {
+        if (!soccerBallSprite || !soccerFallbackGraphics) return;
+        var soccer = window.soccerMinigame;
+        if (!soccer || !soccer.ball || !soccer.ball.active) {
+            soccerBallSprite.visible = false;
+            soccerFallbackGraphics.clear();
+            soccerFallbackGraphics.visible = false;
+            return;
+        }
+        if (Date.now() - soccer.ball.lastUpdateTime > 1000) {
+            soccer.ball.active = false;
+            var sb = document.getElementById('soccer-scoreboard');
+            if (sb) sb.style.display = 'none';
+            soccerBallSprite.visible = false;
+            soccerFallbackGraphics.clear();
+            soccerFallbackGraphics.visible = false;
+            return;
+        }
+
+        var x = Number(soccer.ball.x) || 0;
+        var y = Number(soccer.ball.y) || 0;
+        var img = soccer.ballImage;
+        if (img && img.complete && img.naturalWidth) {
+            var texture = getFrameTexture(img, 0, 0, img.naturalWidth, img.naturalHeight);
+            if (texture) soccerBallSprite.texture = texture;
+            soccerBallSprite.visible = !!texture;
+            soccerBallSprite.width = 16;
+            soccerBallSprite.height = 16;
+            soccerBallSprite.position.set(x, y);
+            soccerFallbackGraphics.clear();
+            soccerFallbackGraphics.visible = false;
+        } else {
+            soccerBallSprite.visible = false;
+            soccerFallbackGraphics.visible = true;
+            soccerFallbackGraphics.clear();
+            soccerFallbackGraphics.circle(x, y, 8).fill({ color: 0xffffff, alpha: 1 }).stroke({ width: 2, color: 0x000000, alpha: 1 });
+            soccerFallbackGraphics.circle(x, y, 3.2).fill({ color: 0x000000, alpha: 1 });
+        }
+        dirty = true;
+    }
+
+    function setEditorMode(active) {
+        if (failed) return;
+        var cv = document.getElementById('pixi-world-canvas');
+        if (!cv) return;
+        cv.style.display = active ? 'none' : '';
+        if (remoteLogoLayer) remoteLogoLayer.style.display = active ? 'none' : '';
+    }
+
+    function syncWeather(state) {
+        if (!weatherLayer || !rainGraphics) return;
+
+        var w = Math.max(1, Number(state.screenW) || window.innerWidth);
+        var h = Math.max(1, Number(state.screenH) || window.innerHeight);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+
+        var mode = (window.gameSettings && window.gameSettings.timeMode) || 'auto';
+        var hour = new Date().getHours();
+        var isNight = mode === 'night' || (mode === 'auto' && (hour >= 18 || hour < 6));
+
+        if (isNight) {
+            var key = Math.round(w) + 'x' + Math.round(h) + '@' + zoom.toFixed(2);
+            if (key !== nightKey || !nightSprite) {
+                nightKey = key;
+                makeNightTexture(w, h, zoom);
+            }
+            nightSprite.visible = true;
+            dirty = true;
+        } else if (nightSprite) {
+            nightSprite.visible = false;
+        }
+
+        rainGraphics.clear();
+
+        var rainEnabled = !!(window.gameSettings && window.gameSettings.rainEnabled) && !state.underRoof;
+        var rain = window.rainParticles || [];
+        var anyRain = false;
+
+        if (rainEnabled) {
+            var spawned = 0;
+            for (var i = 0; i < rain.length && spawned < 3; i++) {
+                if (!rain[i].active) {
+                    var r = rain[i];
+                    r.active = true;
+                    r.x = (Math.random() * w * 1.5) - (w * 0.25);
+                    r.y = Math.random() * -100 - 10;
+                    r.targetY = (Math.random() * h * 0.8) + (h * 0.2);
+                    r.len = Math.random() * 20 + 15;
+                    r.vx = -2.5;
+                    r.vy = Math.random() * 10 + 20;
+                    r.isSplashing = false;
+                    r.splashLife = 6;
+                    spawned++;
+                }
+            }
+
+            var player = localPlayerRef();
+            var pvx = player ? (player.vx || 0) : 0;
+            var pvy = player ? (player.vy || 0) : 0;
+
+            for (var j = 0; j < rain.length; j++) {
+                var drop = rain[j];
+                if (!drop.active) continue;
+
+                if (!drop.isSplashing) {
+                    drop.x += (drop.vx - (pvx * 1.3)) * zoom;
+                    drop.y += (drop.vy - (pvy * 1.3)) * zoom;
+
+                    var visualWindX = drop.vx - (pvx * 1.6);
+                    rainGraphics
+                        .moveTo(drop.x, drop.y)
+                        .lineTo(drop.x + (visualWindX * (drop.len / drop.vy)), drop.y + drop.len)
+                        .stroke({ width: 1, color: 0xaed6f1, alpha: 0.5 });
+
+                    if (drop.y > drop.targetY) drop.isSplashing = true;
+                } else {
+                    drop.x -= pvx * zoom;
+                    drop.y -= pvy * zoom;
+                    drop.splashLife--;
+
+                    var splashRadius = (6 - drop.splashLife) * 0.8 * zoom;
+                    rainGraphics
+                        .ellipse(drop.x, drop.y, splashRadius * 2, splashRadius)
+                        .stroke({ width: 1, color: 0xaed6f1, alpha: Math.max(0, drop.splashLife / 6) });
+
+                    if (drop.splashLife <= 0) drop.active = false;
+                }
+                anyRain = true;
+            }
+        } else {
+            for (var k = 0; k < rain.length; k++) rain[k].active = false;
+        }
+
+        if (isNight || anyRain) {
+            dirty = true;
+            weatherWasActive = true;
+        } else if (weatherWasActive) {
+            dirty = true;
+            weatherWasActive = false;
+        }
+    }
+
+    function labelTextStyle(fill, size, strokeThickness) {
+        return {
+            fontFamily: 'Arial',
+            fontSize: size,
+            fontWeight: 'bold',
+            fill: fill,
+            stroke: '#000000',
+            strokeThickness: strokeThickness,
+            align: 'center'
+        };
+    }
+
+    function getLabelImage(src) {
+        if (!src) return null;
+        var img = labelImageCache.get(src);
+        if (!img) {
+            img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.src = src;
+            labelImageCache.set(src, img);
+        }
+        return img;
+    }
+
+    function makeLabelRecord(key, isLocal) {
+        var container = new PIXI.Container();
+        container.zIndex = isLocal ? 1000 : 10;
+
+        var hpBar = new PIXI.Graphics();
+
+        var nameText = new PIXI.Text({ text: '', style: labelTextStyle('#ffffff', 7, 2.5) });
+        nameText.anchor.set(0, 0.5);
+        nameText.resolution = 2;
+
+        var squadText = new PIXI.Text({ text: '', style: labelTextStyle('#ffffff', 7, 2.5) });
+        squadText.anchor.set(0, 0.5);
+        squadText.resolution = 2;
+
+        var logo = new PIXI.Sprite();
+        logo.anchor.set(0);
+        logo.width = 10;
+        logo.height = 10;
+        logo.visible = false;
+
+        var messageText = new PIXI.Text({ text: '', style: labelTextStyle('#ffffff', 7, 2.5) });
+        messageText.anchor.set(0.5, 1);
+        messageText.resolution = 2;
+        messageText.visible = false;
+
+        var typingText = new PIXI.Text({ text: '', style: labelTextStyle('#ffffff', 7, 2.5) });
+        typingText.anchor.set(0.5, 1);
+        typingText.resolution = 2;
+        typingText.visible = false;
+
+        var mic = new PIXI.Sprite();
+        mic.anchor.set(0.5, 1);
+        mic.visible = false;
+
+        container.addChild(hpBar, logo, nameText, squadText, messageText, typingText, mic);
+        labelLayer.addChild(container);
+
+        return {
+            key: key,
+            isLocal: isLocal,
+            container: container,
+            hpBar: hpBar,
+            nameText: nameText,
+            squadText: squadText,
+            logo: logo,
+            messageText: messageText,
+            typingText: typingText,
+            mic: mic,
+            lastName: '',
+            lastSquad: '',
+            lastColor: ''
+        };
+    }
+
+    function ensureRemoteLogoEl(rec) {
+        if (rec.remoteLogoEl) return rec.remoteLogoEl;
+        if (!remoteLogoLayer) return null;
+
+        var img = document.createElement('img');
+        img.className = 'pixi-squad-logo';
+        img.alt = '';
+        img.style.position = 'absolute';
+        img.style.left = '0';
+        img.style.top = '0';
+        img.style.display = 'none';
+        img.style.pointerEvents = 'none';
+        img.style.imageRendering = 'pixelated';
+        img.style.objectFit = 'contain';
+        img.onload = function () { rec.remoteLogoFailed = false; };
+        img.onerror = function () {
+            rec.remoteLogoFailed = true;
+            img.style.display = 'none';
+        };
+        remoteLogoLayer.appendChild(img);
+        rec.remoteLogoEl = img;
+        return img;
+    }
+
+    function syncRemoteLogos(state) {
+        if (!remoteLogoLayer || !worldLayer) return;
+
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var w = Math.max(1, Number(state.screenW) || window.innerWidth);
+        var h = Math.max(1, Number(state.screenH) || window.innerHeight);
+        var originX = worldLayer.position.x;
+        var originY = worldLayer.position.y;
+
+        labelRecords.forEach(function (rec) {
+            var img = rec.remoteLogoEl;
+            if (!img) return;
+
+            var visible = !!rec.remoteLogoUrl &&
+                !rec.remoteLogoFailed &&
+                rec.container.visible &&
+                rec.nameText.visible &&
+                rec.logo.alpha > 0.01;
+
+            if (!visible) {
+                img.style.display = 'none';
+                return;
+            }
+
+            var sx = originX + (rec.container.x + rec.logo.x) * zoom;
+            var sy = originY + (rec.container.y + rec.logo.y) * zoom;
+
+            if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) {
+                img.style.display = 'none';
+                return;
+            }
+
+            var size = 10 * zoom;
+            img.style.display = 'block';
+            img.style.width = size + 'px';
+            img.style.height = size + 'px';
+            img.style.transform = 'translate3d(' + sx + 'px,' + sy + 'px,0)';
+            img.style.opacity = String(rec.logo.alpha);
+        });
+    }
+
+    function updateLabelRecord(rec, p, isLocal) {
+        var wx = Number(p.worldX) || 0;
+        var wy = Number(p.worldY) || 0;
+        rec.container.position.set(wx, wy);
+        rec.container.visible = !!p.username;
+
+        var gs = window.gameSettings || {};
+        var showNames = gs.showNametags !== false;
+        var nameOpacity = (gs.nameOpacity !== undefined) ? gs.nameOpacity : 0.85;
+        var color = isLocal ? '#f1c40f' : (typeof getColorForString === 'function' ? getColorForString(p.username || '') : '#ffffff');
+
+        rec.nameText.visible = showNames;
+        rec.squadText.visible = showNames;
+        rec.logo.visible = false;
+
+        if (showNames) {
+            var name = p.username || '';
+            if (rec.lastName !== name) {
+                rec.lastName = name;
+                rec.nameText.text = name;
+            }
+            if (rec.lastColor !== color) {
+                rec.lastColor = color;
+                rec.nameText.style.fill = color;
+            }
+
+            var squad = p.squadName ? ' [' + p.squadName + ']' : '';
+            if (rec.lastSquad !== squad) {
+                rec.lastSquad = squad;
+                rec.squadText.text = squad;
+            }
+            rec.squadText.visible = !!squad;
+
+            var totalW = rec.nameText.width + (squad ? rec.squadText.width : 0);
+            var startX = -(totalW / 2);
+            rec.nameText.position.set(startX, 20);
+            rec.squadText.position.set(startX + rec.nameText.width, 20);
+            rec.nameText.alpha = nameOpacity;
+            rec.squadText.alpha = Math.max(0.1, nameOpacity - 0.15);
+
+            var logoWidth = 0;
+            var logoSrc = p.squadLogo || '';
+            var isRemoteLogo = !!logoSrc &&
+                /^https?:\/\//i.test(logoSrc) &&
+                logoSrc.indexOf(window.location.origin) !== 0;
+            var canLoadLogo = !!logoSrc && (
+                logoSrc.indexOf('data:') === 0 ||
+                logoSrc.indexOf('/') === 0 ||
+                logoSrc.indexOf('items/') === 0 ||
+                logoSrc.indexOf(window.location.origin) === 0
+            );
+
+            if (squad && isRemoteLogo) {
+                rec.remoteLogoUrl = logoSrc;
+                var remoteEl = ensureRemoteLogoEl(rec);
+                if (remoteEl && remoteEl.getAttribute('src') !== logoSrc) {
+                    rec.remoteLogoFailed = false;
+                    remoteEl.setAttribute('src', logoSrc);
+                }
+                rec.logo.position.set(startX + rec.nameText.width + rec.squadText.width + 4, 12);
+                rec.logo.width = 10;
+                rec.logo.height = 10;
+                rec.logo.alpha = Math.max(0.1, nameOpacity - 0.1);
+                rec.logo.visible = false;
+                logoWidth = 14;
+            } else {
+                rec.remoteLogoUrl = '';
+                if (rec.remoteLogoEl) rec.remoteLogoEl.style.display = 'none';
+
+                if (squad && canLoadLogo) {
+                    var logoImg = getLabelImage(logoSrc);
+                    if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+                        try {
+                            var logoTexture = getFrameTexture(logoImg, 0, 0, logoImg.naturalWidth, logoImg.naturalHeight);
+                            rec.logo.texture = logoTexture;
+                            rec.logo.visible = !!logoTexture;
+                            rec.logo.position.set(startX + rec.nameText.width + rec.squadText.width + 4, 12);
+                            rec.logo.width = 10;
+                            rec.logo.height = 10;
+                            rec.logo.alpha = Math.max(0.1, nameOpacity - 0.1);
+                            logoWidth = 14;
+                        } catch (e) {
+                            rec.logo.visible = false;
+                        }
+                    }
+                }
+            }
+
+            if (logoWidth) {
+                var shift = logoWidth / 2;
+                rec.nameText.x -= shift;
+                rec.squadText.x -= shift;
+                rec.logo.x -= shift;
+            }
+        }
+
+        // HP bar (same 4s window/fade as Canvas2D)
+        var hp = (p.hp !== undefined) ? p.hp : 100;
+        var maxHp = isLocal ? (p.maxHp || 100) : 100;
+        var lastHpUpdate = p.lastHpUpdateTime || 0;
+        var timeSinceUpdate = Date.now() - lastHpUpdate;
+        var showHp = !(!lastHpUpdate && hp === maxHp) && timeSinceUpdate <= 4000;
+        rec.hpBar.visible = showHp;
+        rec.hpBar.clear();
+        if (showHp) {
+            var hpAlpha = timeSinceUpdate > 3000 ? Math.max(0, 1 - ((timeSinceUpdate - 3000) / 1000)) : 1;
+            var hpPercent = Math.max(0, Math.min(1, hp / maxHp));
+            var hpColor = hpPercent > 0.3 ? 0x2ecc71 : 0xe74c3c;
+            rec.hpBar.rect(-12, -37, 24, 4).fill({ color: 0x000000, alpha: 0.6 * hpAlpha });
+            rec.hpBar.rect(-12, -37, 24 * hpPercent, 4).fill({ color: hpColor, alpha: hpAlpha });
+        }
+
+        // Chat bubble / typing / speaking
+        var timer = p.messageTimer || 0;
+        var isTyping = !!p.isTyping;
+        var isSpeaking = !!p.isSpeaking;
+        rec.messageText.visible = false;
+        rec.typingText.visible = false;
+        rec.mic.visible = false;
+
+        if (timer > 0 && p.message) {
+            rec.messageText.text = p.message;
+            rec.messageText.position.set(0, -17);
+            rec.messageText.visible = true;
+        } else if (isTyping) {
+            var dots = (Math.floor(Date.now() / 400) % 3) + 1;
+            rec.typingText.text = '.'.repeat(dots);
+            rec.typingText.position.set(0, -17);
+            rec.typingText.visible = true;
+        }
+
+        if (isSpeaking) {
+            var micImg = getLabelImage('items/icons/mic.png');
+            if (micImg && micImg.complete && micImg.naturalWidth > 0) {
+                try {
+                    var micTexture = getFrameTexture(micImg, 0, 0, micImg.naturalWidth, micImg.naturalHeight);
+                    rec.mic.texture = micTexture;
+                    rec.mic.visible = !!micTexture;
+                    var pulse = 1 + (Math.sin(Date.now() / 150) * 0.15);
+                    rec.mic.width = 16 * pulse;
+                    rec.mic.height = 18 * pulse;
+                    rec.mic.position.set(0, -32);
+                } catch (e) {
+                    rec.mic.visible = false;
+                }
+            }
+        }
+    }
+
+    function syncDamageTexts() {
+        if (!damageLayer) return;
+
+        if (damageSprites.length === 0) {
+            var pool = (typeof damageTexts !== 'undefined' && damageTexts) ? damageTexts : (window.damageTexts || []);
+            for (var i = 0; i < pool.length; i++) {
+                var txt = new PIXI.Text({ text: '', style: labelTextStyle('#ffffff', 10, 3) });
+                txt.anchor.set(0.5, 1);
+                txt.resolution = 2;
+                txt.visible = false;
+                damageLayer.addChild(txt);
+                damageSprites.push(txt);
+            }
+        }
+
+        var pool2 = (typeof damageTexts !== 'undefined' && damageTexts) ? damageTexts : (window.damageTexts || []);
+        for (var j = 0; j < pool2.length; j++) {
+            var dt = pool2[j];
+            var sprite = damageSprites[j];
+            if (!sprite) continue;
+            if (!dt || !dt.active) {
+                sprite.visible = false;
+                continue;
+            }
+
+            dt.life--;
+            if (dt.life <= 0) {
+                dt.active = false;
+                sprite.visible = false;
+                continue;
+            }
+            dt.y -= 0.6;
+
+            sprite.text = dt.text || '';
+            sprite.style.fill = dt.color || '#ffffff';
+            sprite.position.set(Number(dt.x) || 0, Number(dt.y) || 0);
+            sprite.alpha = Math.max(0, Math.min(1, dt.life / (dt.maxLife / 2)));
+            sprite.visible = true;
+            dirty = true;
+        }
+    }
+
+    function syncLabels() {
+        if (!labelLayer) return;
+        labelsReady = true;
+
+        var active = new Set();
+        var local = localPlayerRef();
+        if (local && local.username) {
+            active.add('local');
+            updateLabelRecord(getLabelRecord('local', true), local, true);
+        }
+
+        var others = otherPlayersRef() || {};
+        for (var id in others) {
+            var p = others[id];
+            if (!p || !p.username || p.worldX === undefined || p.invisibleEnabled) continue;
+            var key = 'o:' + id;
+            active.add(key);
+            updateLabelRecord(getLabelRecord(key, false), p, false);
+        }
+
+        labelRecords.forEach(function (rec, key) {
+            if (active.has(key)) return;
+            if (rec.container.parent) rec.container.parent.removeChild(rec.container);
+            rec.container.destroy({ children: true });
+            if (rec.remoteLogoEl && rec.remoteLogoEl.parentNode) {
+                rec.remoteLogoEl.parentNode.removeChild(rec.remoteLogoEl);
+            }
+            labelRecords.delete(key);
+        });
+
+        syncDamageTexts();
+        dirty = true;
+    }
+
+    function getLabelRecord(key, isLocal) {
+        var rec = labelRecords.get(key);
+        if (!rec) {
+            rec = makeLabelRecord(key, isLocal);
+            labelRecords.set(key, rec);
+        }
+        return rec;
+    }
+
+    function syncCompanions() {
+        if (!companionLayer) return;
+
+        var owners = [];
+        var local = localPlayerRef();
+        if (local) owners.push({ key: 'local', owner: local, isLocal: true });
+        var others = otherPlayersRef() || {};
+        for (var id in others) {
+            var op = others[id];
+            if (!op || !op.username || op.worldX === undefined || op.invisibleEnabled) continue;
+            owners.push({ key: 'o:' + id, owner: op, isLocal: false });
+        }
+
+        var active = new Set();
+        var pending = [];
+        var any = false;
+
+        for (var oi = 0; oi < owners.length; oi++) {
+            var entry = owners[oi];
+            var comps = ownerCompanions(entry.owner);
+            for (var ci = 0; ci < comps.length; ci++) {
+                any = true;
+                var img = companionImage(comps[ci]);
+                if (!img || !img.complete || !img.naturalWidth) {
+                    companionsReady = false;
+                    companionLayer.visible = false;
+                    return;
+                }
+                var key = entry.key + ':' + ci;
+                active.add(key);
+                pending.push({ key: key, owner: entry.owner, img: img, index: ci, isLocal: entry.isLocal });
+            }
+        }
+
+        if (!any) {
+            companionsReady = true;
+            companionLayer.visible = true;
+            companionRecords.forEach(function (rec) {
+                if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+                rec.sprite.destroy();
+            });
+            companionRecords.clear();
+            return;
+        }
+
+        companionsReady = true;
+        companionLayer.visible = true;
+
+        for (var p = 0; p < pending.length; p++) {
+            var item = pending[p];
+            var rec = companionRecords.get(item.key);
+            if (!rec) {
+                rec = makeCompanionRecord(item.key);
+                companionRecords.set(item.key, rec);
+            }
+            updateCompanionRecord(rec, item.owner, item.img, item.index, item.isLocal);
+        }
+
+        companionRecords.forEach(function (rec, key) {
+            if (active.has(key)) return;
+            if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+            rec.sprite.destroy();
+            companionRecords.delete(key);
+        });
+
+        dirty = true;
+    }
+
+    function syncEntities() {
+        if (!entityLayer) return;
+
+        if (!entityMode) {
+            entitiesReady = false;
+            entityLayer.visible = false;
+            return;
+        }
+
+        var local = localPlayerRef();
+        var bodyImgNow = bodyImageRef();
+        var headImgNow = headImageRef();
+        if (!local || !bodyImgNow || !bodyImgNow.complete || !bodyImgNow.naturalWidth ||
+            !headImgNow || !headImgNow.complete || !headImgNow.naturalWidth) {
+            entitiesReady = false;
+            entityLayer.visible = false;
+            return;
+        }
+
+        entitiesReady = true;
+        entityLayer.visible = true;
+
+        var active = new Set();
+        var others = otherPlayersRef() || {};
+
+        for (var id in others) {
+            var p = others[id];
+            if (!p || p.worldX === undefined || !p.username || p.invisibleEnabled) continue;
+            var key = 'o:' + id;
+            active.add(key);
+            updateEntityRecord(getEntityRecord(key, false), p, false);
+        }
+
+        active.add('local');
+        updateEntityRecord(getEntityRecord('local', true), local, true);
+
+        entityRecords.forEach(function (rec, key) {
+            if (active.has(key)) return;
+            if (rec.container.parent) rec.container.parent.removeChild(rec.container);
+            rec.container.destroy({ children: true });
+            entityRecords.delete(key);
+        });
+
+        // Entities animate every frame (wobble, recoil, frames).
+        dirty = true;
+    }
+
+    function fail(reason) {
+        failed = true;
+        ready = false;
+        propsReady = false;
+        entitiesReady = false;
+        overheadReady = false;
+        basesReady = false;
+        companionsReady = false;
+        fxReady = false;
+        weatherReady = false;
+        labelsReady = false;
+        shopsReady = false;
+        console.error('[AargonPixiWorld] disabled, Canvas2D fallback:', reason);
+        var cv = document.getElementById('pixi-world-canvas');
+        if (cv && cv.parentNode) cv.parentNode.removeChild(cv);
+        if (remoteLogoLayer) remoteLogoLayer.style.display = 'none';
+        document.body.classList.remove('pixi-world-active');
+    }
+
+    function loadPixi() {
+        if (window.PIXI) {
+            PIXI = window.PIXI;
+            return Promise.resolve();
+        }
+        return new Promise(function (resolve, reject) {
+            var s = document.createElement('script');
+            s.src = 'js/vendor/pixi.min.js?v=8';
+            s.async = true;
+            s.onload = function () {
+                if (window.PIXI) {
+                    PIXI = window.PIXI;
+                    resolve();
+                } else {
+                    reject(new Error('PixiJS loaded without global PIXI'));
+                }
+            };
+            s.onerror = function () { reject(new Error('Could not load js/vendor/pixi.min.js')); };
+            document.head.appendChild(s);
+        });
+    }
+
+    function makeChunkSprite(key) {
+        var canvas = floorChunks().get(key);
+        if (!canvas || !canvas.width || !canvas.height) return null;
+
+        var texture = PIXI.Texture.from(canvas);
+        texture.source.scaleMode = 'nearest';
+
+        var sprite = new PIXI.Sprite(texture);
+        var px = chunkPixelSize();
+        var parts = key.split(',');
+        var cx = Number(parts[0]) || 0;
+        var cy = Number(parts[1]) || 0;
+
+        sprite.position.set(cx * px, cy * px);
+        sprite.width = px;
+        sprite.height = px;
+        chunkLayer.addChild(sprite);
+
+        return { sprite: sprite, texture: texture, version: chunkVersion(key) };
+    }
+
+    function syncChunks() {
+        var chunks = floorChunks();
+        if (!chunks) return;
+
+        var alive = new Set();
+
+        chunks.forEach(function (canvas, key) {
+            if (!canvas || !canvas.width || !canvas.height) return;
+            alive.add(key);
+
+            var record = chunkSprites.get(key);
+            if (!record) {
+                record = makeChunkSprite(key);
+                if (!record) return;
+                chunkSprites.set(key, record);
+                dirty = true;
+                return;
+            }
+
+            var version = chunkVersion(key);
+            if (version !== record.version) {
+                record.texture.source.update();
+                record.version = version;
+                dirty = true;
+            }
+        });
+
+        chunkSprites.forEach(function (record, key) {
+            if (alive.has(key)) return;
+            chunkLayer.removeChild(record.sprite);
+            record.sprite.destroy();
+            record.texture.destroy(true);
+            chunkSprites.delete(key);
+            dirty = true;
+        });
+    }
+
+    function makeOverheadSprite(key) {
+        var canvas = overheadChunksRef().get(key);
+        if (!canvas || !canvas.width || !canvas.height) return null;
+
+        var texture = PIXI.Texture.from(canvas);
+        texture.source.scaleMode = 'nearest';
+
+        var sprite = new PIXI.Sprite(texture);
+        var px = chunkPixelSize();
+        var parts = key.split(',');
+        var cx = Number(parts[0]) || 0;
+        var cy = Number(parts[1]) || 0;
+
+        sprite.position.set(cx * px, cy * px);
+        sprite.width = px;
+        sprite.height = px;
+        overheadLayer.addChild(sprite);
+
+        return { sprite: sprite, texture: texture, version: chunkVersion(key) };
+    }
+
+    function syncOverheadChunks() {
+        var chunks = overheadChunksRef();
+        if (!chunks || !overheadLayer) return;
+
+        var alive = new Set();
+
+        chunks.forEach(function (canvas, key) {
+            if (!canvas || !canvas.width || !canvas.height) return;
+            alive.add(key);
+
+            var record = overheadSprites.get(key);
+            if (!record) {
+                record = makeOverheadSprite(key);
+                if (!record) return;
+                overheadSprites.set(key, record);
+                dirty = true;
+                return;
+            }
+
+            var version = chunkVersion(key);
+            if (version !== record.version) {
+                record.texture.source.update();
+                record.version = version;
+                dirty = true;
+            }
+        });
+
+        overheadSprites.forEach(function (record, key) {
+            if (alive.has(key)) return;
+            overheadLayer.removeChild(record.sprite);
+            record.sprite.destroy();
+            record.texture.destroy(true);
+            overheadSprites.delete(key);
+            dirty = true;
+        });
+
+        overheadReady = true;
+    }
+
+    function editorTileSize(ed) {
+        return Math.max(1, Number((ed && ed.tileSize) || window.TILE_SIZE || 16));
+    }
+
+    function getEditorTileTexture(tileId) {
+        if (tileId === -1 || tileId === undefined || tileId === null) return null;
+        var cached = editorTileTextureCache.get(tileId);
+        if (cached !== undefined) return cached;
+        if (typeof getTilesetData !== 'function') return null;
+
+        var ts = getTilesetData(tileId);
+        if (!ts || !ts.img || !ts.img.complete || !ts.img.naturalWidth) return null;
+
+        var size = window.TILE_SIZE || 16;
+        var perRow = Math.floor(ts.img.width / size);
+        if (perRow <= 0) return null;
+
+        var sx = (ts.localId % perRow) * size;
+        var sy = Math.floor(ts.localId / perRow) * size;
+        var texture = getFrameTexture(ts.img, sx, sy, size, size);
+        if (texture) editorTileTextureCache.set(tileId, texture);
+        return texture;
+    }
+
+    function addEditorGhost(container, tileId, worldX, worldY, rotation, alpha) {
+        if (!container) return;
+        var texture = getEditorTileTexture(tileId);
+        if (!texture) return;
+
+        var size = window.TILE_SIZE || 16;
+        var sprite = new PIXI.Sprite(texture);
+        sprite.anchor.set(0.5);
+        sprite.position.set(worldX + size / 2, worldY + size / 2);
+        sprite.width = size;
+        sprite.height = size;
+        sprite.rotation = (Number(rotation) || 0) * Math.PI / 180;
+        sprite.alpha = alpha;
+        container.addChild(sprite);
+    }
+
+    function clearEditorGhosts(container) {
+        if (!container) return;
+        var children = container.removeChildren();
+        for (var i = 0; i < children.length; i++) {
+            if (children[i]) children[i].destroy();
+        }
+    }
+
+    function parseEditorColor(css, fallbackColor, fallbackAlpha) {
+        var alpha = (fallbackAlpha === undefined) ? 1 : fallbackAlpha;
+        if (typeof css === 'number') return { color: css, alpha: alpha };
+
+        var text = String(css || '').trim().toLowerCase();
+        if (!text) return { color: fallbackColor, alpha: alpha };
+
+        if (text.charAt(0) === '#') {
+            var hex = text.slice(1);
+            if (hex.length === 3) {
+                hex = hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
+            }
+            if (hex.length === 6) {
+                var value = parseInt(hex, 16);
+                if (isFinite(value)) return { color: value, alpha: alpha };
+            }
+        }
+
+        var match = text.match(/^rgba?\(([^)]+)\)$/);
+        if (match) {
+            var parts = match[1].split(',').map(function (part) { return Number(part.trim()); });
+            if (parts.length >= 3) {
+                return {
+                    color: ((parts[0] & 255) << 16) | ((parts[1] & 255) << 8) | (parts[2] & 255),
+                    alpha: isFinite(parts[3]) ? parts[3] : alpha
+                };
+            }
+        }
+
+        var named = {
+            white: 0xffffff, black: 0x000000, red: 0xff0000, green: 0x00ff00,
+            blue: 0x0000ff, yellow: 0xffff00, orange: 0xffa500, purple: 0x800080
+        };
+        return { color: named[text] !== undefined ? named[text] : fallbackColor, alpha: alpha };
+    }
+
+    function editorViewRect(state, ed) {
+        var tile = editorTileSize(ed);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var screenW = Math.max(1, Number(state.screenW) || window.innerWidth);
+        var screenH = Math.max(1, Number(state.screenH) || window.innerHeight);
+        var worldX = Number(state.worldX) || 0;
+        var worldY = Number(state.worldY) || 0;
+        var halfW = (screenW / zoom) / 2;
+        var halfH = (screenH / zoom) / 2;
+
+        return {
+            minX: Math.floor((worldX - halfW) / tile) - 1,
+            maxX: Math.floor((worldX + halfW) / tile) + 1,
+            minY: Math.floor((worldY - halfH) / tile) - 1,
+            maxY: Math.floor((worldY + halfH) / tile) + 1
+        };
+    }
+
+    function drawEditorZones(state, ed) {
+        if (!editorZoneGraphics) return;
+        editorZoneGraphics.clear();
+
+        if (editorZoneLabelLayer) {
+            var oldLabels = editorZoneLabelLayer.removeChildren();
+            for (var i = 0; i < oldLabels.length; i++) {
+                if (oldLabels[i]) oldLabels[i].destroy();
+            }
+        }
+
+        if (!ed.showSafeZoneVisuals || !ed.safeZones || !ed.safeZones.length) return;
+
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var configs = window.ZONE_CONFIG || {};
+        var fallback = { icon: '❓', colorBorder: 'white', colorFill: 'rgba(255,255,255,0.2)' };
+
+        for (var z = 0; z < ed.safeZones.length; z++) {
+            var zone = ed.safeZones[z];
+            if (!zone) continue;
+
+            var zType = zone.zoneType || 'safe';
+            if (ed.activeZoneFilter && ed.activeZoneFilter !== 'all' && ed.activeZoneFilter !== zType) continue;
+
+            var config = configs[zType] || fallback;
+            var border = parseEditorColor(config.colorBorder, 0xffffff, 1);
+            var fill = parseEditorColor(config.colorFill, 0xffffff, 0.2);
+            var w = Number(zone.xMax) - Number(zone.xMin);
+            var h = Number(zone.yMax) - Number(zone.yMin);
+            if (!(w > 0) || !(h > 0)) continue;
+
+            editorZoneGraphics
+                .rect(Number(zone.xMin), Number(zone.yMin), w, h)
+                .fill({ color: fill.color, alpha: fill.alpha })
+                .stroke({ width: Math.max(1, 2 / zoom), color: border.color, alpha: border.alpha });
+
+            if (editorZoneLabelLayer && zone.name) {
+                var style = labelTextStyle(config.colorBorder || '#ffffff', 10, 3);
+                var label = new PIXI.Text({ text: (config.icon || '') + ' ' + zone.name, style: style });
+                label.resolution = 2;
+                label.anchor.set(0.5);
+                label.position.set(Number(zone.xMin) + w / 2, Number(zone.yMin) + h / 2);
+                editorZoneLabelLayer.addChild(label);
+            }
+        }
+    }
+
+    function drawEditorTileOverlays(state, ed, bounds) {
+        if (!editorCollisionGraphics || !editorLogicGraphics) return;
+        editorCollisionGraphics.clear();
+        editorLogicGraphics.clear();
+
+        if (!ed.showCollisionOverlay && !ed.showLogicOverlay) return;
+        if (typeof worldMap === 'undefined' || !worldMap || typeof getMapKey !== 'function') return;
+
+        var tile = editorTileSize(ed);
+        for (var x = bounds.minX; x <= bounds.maxX; x++) {
+            for (var y = bounds.minY; y <= bounds.maxY; y++) {
+                for (var l = 0; l <= 15; l++) {
+                    var t = worldMap.get(getMapKey(x, y, l));
+                    if (!t) continue;
+
+                    var wx = x * tile;
+                    var wy = y * tile;
+
+                    if (ed.showCollisionOverlay && t.hasCollision) {
+                        editorCollisionGraphics
+                            .rect(wx, wy, tile, tile)
+                            .fill({ color: 0xff0000, alpha: 0.4 });
+                    }
+
+                    if (ed.showLogicOverlay && (
+                        (t.triggerType && t.triggerType !== 'none') ||
+                        t.requiresClick ||
+                        (t.gameType && t.gameType !== 'none') ||
+                        (t.destX !== undefined && t.destX !== null && t.destX !== '') ||
+                        (t.itemId && t.itemId !== '')
+                    )) {
+                        editorLogicGraphics
+                            .rect(wx, wy, tile, tile)
+                            .fill({ color: 0x9b59b6, alpha: 0.5 });
+                    }
+                }
+            }
+        }
+    }
+
+    function drawEditorSelection(state, ed) {
+        if (!editorSelectionGraphics) return;
+        editorSelectionGraphics.clear();
+        clearEditorGhosts(editorGhostLayer);
+
+        var tile = editorTileSize(ed);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var box = ed.mapSelectionBox;
+
+        if (ed.worldMode === 'select' && ed.isDraggingMapBox && ed.mapSelectStart && ed.mapSelectEnd) {
+            box = {
+                minX: Math.min(ed.mapSelectStart.x, ed.mapSelectEnd.x),
+                maxX: Math.max(ed.mapSelectStart.x, ed.mapSelectEnd.x),
+                minY: Math.min(ed.mapSelectStart.y, ed.mapSelectEnd.y),
+                maxY: Math.max(ed.mapSelectStart.y, ed.mapSelectEnd.y)
+            };
+        }
+
+        if (box) {
+            var bw = (box.maxX - box.minX + 1) * tile;
+            var bh = (box.maxY - box.minY + 1) * tile;
+            var bx = box.minX * tile;
+            var by = box.minY * tile;
+
+            editorSelectionGraphics
+                .rect(bx, by, bw, bh)
+                .fill({ color: 0x8e44ad, alpha: 0.3 })
+                .stroke({ width: Math.max(1, 2 / zoom), color: 0x8e44ad, alpha: 1 });
+
+            if (ed.isDraggingSelection && ed.draggedTilesBuffer) {
+                var dx = box.minX - ed.dragOriginalMinX;
+                var dy = box.minY - ed.dragOriginalMinY;
+                for (var i = 0; i < ed.draggedTilesBuffer.length; i++) {
+                    var dt = ed.draggedTilesBuffer[i];
+                    if (!dt) continue;
+                    addEditorGhost(
+                        editorGhostLayer,
+                        dt.tileId,
+                        (dt.x + dx) * tile,
+                        (dt.y + dy) * tile,
+                        dt.rotation || 0,
+                        0.6
+                    );
+                }
+            }
+        }
+
+        var selected = ed.selectedGrid;
+        if (ed.worldMode === 'paint' && selected && (selected.w > 1 || selected.h > 1 || selected.isMultiLayer)) {
+            var gx = Number(ed.editorMouseGridX) || 0;
+            var gy = Number(ed.editorMouseGridY) || 0;
+
+            if (selected.isMultiLayer && selected.multiTiles) {
+                for (var m = 0; m < selected.multiTiles.length; m++) {
+                    var mt = selected.multiTiles[m];
+                    if (!mt) continue;
+                    var layer = mt.layer !== undefined ? mt.layer : mt.l;
+                    if (ed.hiddenLayers && ed.hiddenLayers.has && ed.hiddenLayers.has(layer)) continue;
+                    var mtId = mt.tileId !== undefined ? mt.tileId : (mt.id !== undefined ? mt.id : -1);
+                    if (mtId === -1) continue;
+                    addEditorGhost(
+                        editorGhostLayer,
+                        mtId,
+                        (gx + mt.x) * tile,
+                        (gy + mt.y) * tile,
+                        mt.rotation !== undefined ? mt.rotation : (mt.rot || 0),
+                        0.5
+                    );
+                }
+            } else if (selected.tiles) {
+                for (var r = 0; r < selected.h; r++) {
+                    for (var c = 0; c < selected.w; c++) {
+                        var cell = selected.tiles[r] && selected.tiles[r][c];
+                        var cellId = (cell && typeof cell === 'object') ? cell.id : cell;
+                        if (cellId === undefined || cellId < 0) continue;
+                        var cellRot = (cell && typeof cell === 'object') ? (cell.rot || 0) : 0;
+                        addEditorGhost(
+                            editorGhostLayer,
+                            cellId,
+                            (gx + c) * tile,
+                            (gy + r) * tile,
+                            cellRot,
+                            0.5
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    function drawEditorHover(state, ed) {
+        if (!editorHoverGraphics) return;
+        editorHoverGraphics.clear();
+
+        var tile = editorTileSize(ed);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var hoverX = Number(ed.editorMouseGridX);
+        var hoverY = Number(ed.editorMouseGridY);
+
+        if (ed.pointerSeen && !ed.isTouchDevice && isFinite(hoverX) && isFinite(hoverY)) {
+            editorHoverGraphics
+                .rect(hoverX * tile, hoverY * tile, tile, tile)
+                .stroke({ width: Math.max(1, 1 / zoom), color: 0xffffff, alpha: 0.35 });
+        }
+
+        if (ed.inspectingCoord) {
+            var parts = String(ed.inspectingCoord).split(',');
+            var ix = Number(parts[0]);
+            var iy = Number(parts[1]);
+            var il = Number(parts[2]);
+            if (il === ed.activeLayer && isFinite(ix) && isFinite(iy)) {
+                editorHoverGraphics
+                    .rect(ix * tile, iy * tile, tile, tile)
+                    .stroke({ width: Math.max(1, 2 / zoom), color: 0xf1c40f, alpha: 1 });
+            }
+        }
+    }
+
+    function drawEditorGrid(state, ed, bounds) {
+        if (!editorGridGraphics) return;
+        editorGridGraphics.clear();
+        if (!ed.showGridOverlay) return;
+
+        var tile = editorTileSize(ed);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var width = Math.max(0.5, 1 / zoom);
+        var minWorldX = bounds.minX * tile;
+        var maxWorldX = (bounds.maxX + 1) * tile;
+        var minWorldY = bounds.minY * tile;
+        var maxWorldY = (bounds.maxY + 1) * tile;
+
+        for (var x = bounds.minX; x <= bounds.maxX + 1; x++) {
+            var wx = x * tile;
+            editorGridGraphics.moveTo(wx, minWorldY).lineTo(wx, maxWorldY);
+        }
+        for (var y = bounds.minY; y <= bounds.maxY + 1; y++) {
+            var wy = y * tile;
+            editorGridGraphics.moveTo(minWorldX, wy).lineTo(maxWorldX, wy);
+        }
+        editorGridGraphics.stroke({ width: width, color: 0xffffff, alpha: 0.1 });
+    }
+
+    function drawEditorBaseHitboxes(state) {
+        if (!editorBaseHitboxGraphics) return;
+        editorBaseHitboxGraphics.clear();
+        if (typeof getAllTurfBases !== 'function') return;
+
+        var bases = getAllTurfBases() || (typeof centralBase !== 'undefined' && centralBase ? [centralBase] : []);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+
+        for (var i = 0; i < bases.length; i++) {
+            var base = bases[i];
+            if (!base) continue;
+
+            var x = Number(base.worldX || 0) + Number(base.hitboxOffsetX || 0);
+            var y = Number(base.worldY || 0) + Number(base.hitboxOffsetY || 0);
+            var w = Number(base.hitboxW || 32);
+            var h = Number(base.hitboxH || 32);
+
+            editorBaseHitboxGraphics
+                .rect(x - w / 2, y - h / 2, w, h)
+                .stroke({ width: Math.max(1, 2 / zoom), color: 0xe74c3c, alpha: 0.8 });
+        }
+    }
+
+    function editorHashMix(hash, value) {
+        hash ^= (Number(value) || 0) | 0;
+        return Math.imul(hash, 16777619);
+    }
+
+    function editorGridHash(grid) {
+        if (!grid) return '0';
+        var hash = 2166136261;
+        hash = editorHashMix(hash, grid.w);
+        hash = editorHashMix(hash, grid.h);
+        hash = editorHashMix(hash, grid.isMultiLayer ? 1 : 0);
+
+        if (grid.tiles) {
+            for (var r = 0; r < grid.tiles.length; r++) {
+                var row = grid.tiles[r] || [];
+                for (var c = 0; c < row.length; c++) {
+                    var cell = row[c];
+                    if (cell && typeof cell === 'object') {
+                        hash = editorHashMix(hash, cell.id !== undefined ? cell.id : cell.tileId);
+                        hash = editorHashMix(hash, cell.rot || 0);
+                    } else {
+                        hash = editorHashMix(hash, cell);
+                    }
+                }
+            }
+        }
+
+        var multi = grid.multiTiles || [];
+        for (var m = 0; m < multi.length; m++) {
+            var t = multi[m] || {};
+            hash = editorHashMix(hash, t.x);
+            hash = editorHashMix(hash, t.y);
+            hash = editorHashMix(hash, t.layer !== undefined ? t.layer : t.l);
+            hash = editorHashMix(hash, t.tileId !== undefined ? t.tileId : t.id);
+            hash = editorHashMix(hash, t.rotation !== undefined ? t.rotation : t.rot);
+        }
+
+        return (hash >>> 0).toString(36);
+    }
+
+    function editorZonesHash(zones) {
+        if (!zones || !zones.length) return '0';
+        var hash = 2166136261;
+        for (var i = 0; i < zones.length; i++) {
+            var z = zones[i] || {};
+            hash = editorHashMix(hash, z.xMin);
+            hash = editorHashMix(hash, z.yMin);
+            hash = editorHashMix(hash, z.xMax);
+            hash = editorHashMix(hash, z.yMax);
+            var name = String(z.name || '');
+            var type = String(z.zoneType || '');
+            hash = editorHashMix(hash, name.length * 131 + type.length);
+            for (var c = 0; c < name.length; c++) hash = editorHashMix(hash, name.charCodeAt(c));
+            for (var t = 0; t < type.length; t++) hash = editorHashMix(hash, type.charCodeAt(t));
+        }
+        return (hash >>> 0).toString(36);
+    }
+
+    function editorBasesHash(bases) {
+        if (!bases || !bases.length) return '0';
+        var hash = 2166136261;
+        for (var i = 0; i < bases.length; i++) {
+            var b = bases[i] || {};
+            hash = editorHashMix(hash, b.worldX);
+            hash = editorHashMix(hash, b.worldY);
+            hash = editorHashMix(hash, b.hitboxOffsetX);
+            hash = editorHashMix(hash, b.hitboxOffsetY);
+            hash = editorHashMix(hash, b.hitboxW);
+            hash = editorHashMix(hash, b.hitboxH);
+        }
+        return (hash >>> 0).toString(36);
+    }
+
+    function syncEditorOverlay(state) {
+        if (!editorOverlayLayer) return;
+
+        var ed = state && state.editor;
+        if (!ed) {
+            if (editorOverlayLayer.visible) {
+                editorOverlayLayer.visible = false;
+                editorZoneSig = '';
+                editorTileSig = '';
+                editorSelectionSig = '';
+                editorHoverSig = '';
+                editorGridSig = '';
+                editorBaseSig = '';
+                dirty = true;
+            }
+            return;
+        }
+
+        editorOverlayLayer.visible = true;
+
+        var tile = editorTileSize(ed);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var camX = Math.floor((Number(state.worldX) || 0) / tile);
+        var camY = Math.floor((Number(state.worldY) || 0) / tile);
+        var screenW = Math.round(Number(state.screenW) || 0);
+        var screenH = Math.round(Number(state.screenH) || 0);
+        var zoomKey = zoom.toFixed(2);
+        var hiddenKey = ed.hiddenLayers
+            ? Array.from(ed.hiddenLayers).sort(function (a, b) { return a - b; }).join(',')
+            : '';
+        var box = ed.mapSelectionBox;
+        var boxKey = box ? [box.minX, box.minY, box.maxX, box.maxY].join(',') : '';
+        var dragKey = (ed.isDraggingMapBox && ed.mapSelectStart && ed.mapSelectEnd)
+            ? [ed.mapSelectStart.x, ed.mapSelectStart.y, ed.mapSelectEnd.x, ed.mapSelectEnd.y].join(',')
+            : '';
+
+        var zoneSig = [
+            ed.showSafeZoneVisuals ? 1 : 0,
+            ed.activeZoneFilter || 'all',
+            zoomKey,
+            ed.safeZones ? editorZonesHash(ed.safeZones) : '0'
+        ].join('|');
+        if (zoneSig !== editorZoneSig) {
+            editorZoneSig = zoneSig;
+            drawEditorZones(state, ed);
+            dirty = true;
+        }
+
+        var tileSig = [
+            ed.showCollisionOverlay ? 1 : 0,
+            ed.showLogicOverlay ? 1 : 0,
+            camX, camY, screenW, screenH, zoomKey,
+            window.AargonWorldMapRevision || 0
+        ].join('|');
+        if (tileSig !== editorTileSig) {
+            editorTileSig = tileSig;
+            drawEditorTileOverlays(state, ed, editorViewRect(state, ed));
+            dirty = true;
+        }
+
+        var selectionSig = [
+            ed.worldMode || '', ed.activeLayer, hiddenKey, zoomKey,
+            boxKey, dragKey,
+            ed.isDraggingSelection ? 1 : 0,
+            ed.draggedTilesBuffer ? ed.draggedTilesBuffer.length : 0,
+            ed.editorMouseGridX, ed.editorMouseGridY,
+            editorGridHash(ed.selectedGrid)
+        ].join('|');
+        if (selectionSig !== editorSelectionSig) {
+            editorSelectionSig = selectionSig;
+            drawEditorSelection(state, ed);
+            dirty = true;
+        }
+
+        var hoverSig = [
+            ed.inspectingCoord || '',
+            ed.editorMouseGridX, ed.editorMouseGridY,
+            ed.activeLayer, ed.isTouchDevice ? 1 : 0, ed.pointerSeen ? 1 : 0, zoomKey
+        ].join('|');
+        if (hoverSig !== editorHoverSig) {
+            editorHoverSig = hoverSig;
+            drawEditorHover(state, ed);
+            dirty = true;
+        }
+
+        var gridSig = [ed.showGridOverlay ? 1 : 0, camX, camY, screenW, screenH, zoomKey].join('|');
+        if (gridSig !== editorGridSig) {
+            editorGridSig = gridSig;
+            drawEditorGrid(state, ed, editorViewRect(state, ed));
+            dirty = true;
+        }
+
+        var bases = (typeof getAllTurfBases === 'function')
+            ? (getAllTurfBases() || [])
+            : ((typeof centralBase !== 'undefined' && centralBase) ? [centralBase] : []);
+        var baseSig = [editorBasesHash(bases), zoomKey].join('|');
+        if (baseSig !== editorBaseSig) {
+            editorBaseSig = baseSig;
+            drawEditorBaseHitboxes(state);
+            dirty = true;
+        }
+    }
+
+    function checkReady() {
+        if (ready || failed) return ready;
+        var chunks = floorChunks();
+        if (chunks && chunks.size > 0) {
+            syncChunks();
+            syncOverheadChunks();
+            ready = true;
+            fxReady = true;
+            weatherReady = true;
+            dirty = true;
+            document.body.classList.add('pixi-world-active');
+            console.info('[AargonPixiWorld] ready — floor chunks:', chunks.size, 'overhead chunks:', overheadSprites.size);
+        }
+        return ready;
+    }
+
+    function renderFrame(state) {
+        if (failed || !app) return false;
+        if (!ready && !checkReady()) return false;
+
+        try {
+            var w = Math.max(1, Math.round(state.screenW || window.innerWidth));
+            var h = Math.max(1, Math.round(state.screenH || window.innerHeight));
+            var zoom = Math.max(0.1, Number(state.zoom) || 1);
+            var resolution = Math.max(0.5, Number(state.dpr || window.devicePixelRatio || 1) * Number(state.renderScale || 1));
+
+            if (w !== lastW || h !== lastH || resolution !== lastRes) {
+                app.renderer.resize(w, h, resolution);
+                lastW = w;
+                lastH = h;
+                lastRes = resolution;
+                dirty = true;
+            }
+
+            syncChunks();
+            syncOverheadChunks();
+            syncProps();
+            syncEntities();
+            syncCompanions();
+            syncBases();
+            syncFx();
+            syncSoccer();
+            syncWeather(state);
+            syncShops(state);
+            syncLabels();
+            syncEditorOverlay(state);
+
+            if (overheadLayer) overheadLayer.alpha = state.underRoof ? 0.3 : 1;
+
+            var worldX = Number(state.worldX) || 0;
+            var worldY = Number(state.worldY) || 0;
+
+            if (worldX !== lastX || worldY !== lastY || zoom !== lastZoom) {
+                dirty = true;
+            }
+
+            if (!dirty) return true;
+
+            worldLayer.scale.set(zoom);
+            // Keep the player dead-center. Flooring this position makes the
+            // camera wobble by one pixel while the player walks.
+            worldLayer.position.set(
+                (w / 2) - (worldX * zoom),
+                (h / 2) - (worldY * zoom)
+            );
+            syncRemoteLogos({ zoom: zoom, screenW: w, screenH: h });
+
+            // Cull chunk sprites that are fully outside the viewport.
+            var px = chunkPixelSize();
+            var halfW = (w / zoom) / 2;
+            var halfH = (h / zoom) / 2;
+            chunkSprites.forEach(function (record) {
+                var sx = record.sprite.x;
+                var sy = record.sprite.y;
+                record.sprite.visible = !(sx + px < worldX - halfW || sx > worldX + halfW ||
+                    sy + px < worldY - halfH || sy > worldY + halfH);
+            });
+
+            overheadSprites.forEach(function (record) {
+                var sx = record.sprite.x;
+                var sy = record.sprite.y;
+                record.sprite.visible = !(sx + px < worldX - halfW || sx > worldX + halfW ||
+                    sy + px < worldY - halfH || sy > worldY + halfH);
+            });
+
+            app.renderer.render(app.stage);
+            lastX = worldX;
+            lastY = worldY;
+            lastZoom = zoom;
+            dirty = false;
+            return true;
+        } catch (e) {
+            if (window.AARGON_PIXI_DEBUG) console.error('[AargonPixiWorld] frame error', e);
+            fail(e && e.message ? e.message : e);
+            return false;
+        }
+    }
+
+    var api = {
+        version: 'phase3-overhead-1',
+        get ready() { return ready; },
+        get propsReady() { return propsReady; },
+        get entitiesReady() { return entitiesReady; },
+        get overheadReady() { return overheadReady; },
+        get basesReady() { return basesReady; },
+        get companionsReady() { return companionsReady; },
+        get fxReady() { return fxReady; },
+        get weatherReady() { return weatherReady; },
+        get labelsReady() { return labelsReady; },
+        get shopsReady() { return shopsReady; },
+        get canCutover() {
+            return !!(ready && !failed && entityMode && propsReady && entitiesReady &&
+                overheadReady && basesReady && companionsReady && fxReady && weatherReady &&
+                labelsReady && shopsReady);
+        },
+        get entityMode() { return entityMode; },
+        get failed() { return failed; },
+        setEditorMode: setEditorMode,
+        renderFrame: renderFrame,
+        renderIcon: renderIcon,
+        getStats: function () {
+            return {
+                ready: ready,
+                propsReady: propsReady,
+                entitiesReady: entitiesReady,
+                overheadReady: overheadReady,
+                basesReady: basesReady,
+                companionsReady: companionsReady,
+                fxReady: fxReady,
+                weatherReady: weatherReady,
+                labelsReady: labelsReady,
+                shopsReady: shopsReady,
+                entityMode: entityMode,
+                failed: failed,
+                chunks: chunkSprites.size,
+                overheadChunks: overheadSprites.size,
+                groundItems: groundItemSprites.size,
+                entities: entityRecords.size,
+                companions: companionRecords.size,
+                bases: baseRecords.size,
+                worldX: lastX,
+                worldY: lastY,
+                layerX: worldLayer ? worldLayer.position.x : 0,
+                layerY: worldLayer ? worldLayer.position.y : 0,
+                zoom: lastZoom,
+                width: lastW,
+                height: lastH,
+                resolution: lastRes
+            };
+        }
+    };
+
+    window.AargonPixiWorld = api;
+
+    async function init() {
+        if (loading || failed) return;
+        loading = true;
+        try {
+            await loadPixi();
+
+            var w = window.innerWidth;
+            var h = window.innerHeight;
+            var resolution = Math.max(0.5, (window.devicePixelRatio || 1) * (window.dynamicRenderScale || 1));
+
+            app = new PIXI.Application();
+            await app.init({
+                width: w,
+                height: h,
+                backgroundAlpha: 0,
+                antialias: false,
+                autoDensity: true,
+                resolution: resolution,
+                powerPreference: 'high-performance',
+                preference: 'webgl',
+                autoStart: false,
+                resizeTo: null
+            });
+
+            var cv = app.canvas;
+            cv.id = 'pixi-world-canvas';
+            cv.style.imageRendering = 'pixelated';
+            cv.addEventListener('webglcontextlost', function (event) {
+                if (event) event.preventDefault();
+                fail('WebGL context lost');
+            });
+
+            // Insert immediately before the game canvas so the existing DOM
+            // order keeps the Canvas2D layer (entities) above the Pixi floor.
+            var gameCanvas = document.getElementById('gameCanvas');
+            if (gameCanvas && gameCanvas.parentNode) {
+                gameCanvas.parentNode.insertBefore(cv, gameCanvas);
+            } else {
+                document.body.appendChild(cv);
+            }
+            window.dispatchEvent(new CustomEvent('aargon:pixi-ready', { detail: cv }));
+
+            worldLayer = new PIXI.Container();
+            chunkLayer = new PIXI.Container();
+            shopLayer = new PIXI.Container();
+            groundItemLayer = new PIXI.Container();
+            holeLayer = new PIXI.Container();
+            entityLayer = new PIXI.Container();
+            entityLayer.sortableChildren = true;
+            companionLayer = new PIXI.Container();
+            projectileLayer = new PIXI.Container();
+            guideGlowGraphics = new PIXI.Graphics();
+            fxGraphics = new PIXI.Graphics();
+            soccerBallSprite = new PIXI.Sprite();
+            soccerBallSprite.anchor.set(0.5);
+            soccerBallSprite.visible = false;
+            soccerFallbackGraphics = new PIXI.Graphics();
+            soccerFallbackGraphics.visible = false;
+            projectileLayer.addChild(guideGlowGraphics, fxGraphics, soccerBallSprite, soccerFallbackGraphics);
+            overheadLayer = new PIXI.Container();
+            baseLayer = new PIXI.Container();
+            fxTopLayer = new PIXI.Container();
+            localMuzzleGraphics = new PIXI.Graphics();
+            sparkGraphics = new PIXI.Graphics();
+            dustGraphics = new PIXI.Graphics();
+            fxTopLayer.addChild(localMuzzleGraphics, sparkGraphics, dustGraphics);
+            labelLayer = new PIXI.Container();
+            labelLayer.sortableChildren = true;
+            damageLayer = new PIXI.Container();
+            holeGraphics = new PIXI.Graphics();
+            holeLayer.addChild(holeGraphics);
+
+            // Editor overlays live in the same Pixi world so editing can use a
+            // single visible canvas. They are hidden outside editMode.
+            editorOverlayLayer = new PIXI.Container();
+            editorOverlayLayer.visible = false;
+            editorZoneGraphics = new PIXI.Graphics();
+            editorCollisionGraphics = new PIXI.Graphics();
+            editorLogicGraphics = new PIXI.Graphics();
+            editorSelectionGraphics = new PIXI.Graphics();
+            editorGhostLayer = new PIXI.Container();
+            editorHoverGraphics = new PIXI.Graphics();
+            editorGridGraphics = new PIXI.Graphics();
+            editorBaseHitboxGraphics = new PIXI.Graphics();
+            editorZoneLabelLayer = new PIXI.Container();
+            editorOverlayLayer.addChild(
+                editorZoneGraphics,
+                editorCollisionGraphics,
+                editorLogicGraphics,
+                editorSelectionGraphics,
+                editorGhostLayer,
+                editorHoverGraphics,
+                editorGridGraphics,
+                editorBaseHitboxGraphics,
+                editorZoneLabelLayer
+            );
+
+            worldLayer.addChild(chunkLayer, shopLayer, groundItemLayer, holeLayer, companionLayer, entityLayer, projectileLayer, overheadLayer, baseLayer, fxTopLayer, labelLayer, damageLayer, editorOverlayLayer);
+            app.stage.addChild(worldLayer);
+
+            // Remote squad logos cannot become WebGL textures without CORS.
+            // Display only those logos as DOM images above the Pixi canvas.
+            remoteLogoLayer = document.createElement('div');
+            remoteLogoLayer.id = 'pixi-squad-logos';
+            remoteLogoLayer.style.position = 'fixed';
+            remoteLogoLayer.style.inset = '0';
+            remoteLogoLayer.style.pointerEvents = 'none';
+            remoteLogoLayer.style.overflow = 'hidden';
+            remoteLogoLayer.style.zIndex = '1';
+            document.body.appendChild(remoteLogoLayer);
+
+            weatherLayer = new PIXI.Container();
+            rainGraphics = new PIXI.Graphics();
+            weatherLayer.addChild(rainGraphics);
+            app.stage.addChild(weatherLayer);
+
+            lastW = w;
+            lastH = h;
+            lastRes = resolution;
+
+            console.info('[AargonPixiWorld] initialized at ' + w + 'x' + h + ' @' + resolution.toFixed(2) + 'x');
+        } catch (e) {
+            fail(e && e.message ? e.message : e);
+        } finally {
+            loading = false;
+        }
+    }
+
+    init();
+})();

@@ -84,10 +84,12 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
     const dynHeadImg = (window.loadedItemSprites && window.loadedItemSprites[equippedHead]) ? window.loadedItemSprites[equippedHead] : headImg;
     // ==========================================================
 
-    const dirIdx = p.frameY;
+    let dirIdx = p.frameY;
     let state = "idle";
     let maxFrames = 4;
     let displayFrameX = p.frameX;
+    let reloadProgress = null;
+    let shootProgress = null;
 
     let isSitting = p.isSitting || false;
 
@@ -98,26 +100,89 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
         state = "sit";
         maxFrames = 1; // Solo 1 frame (estático)
         displayFrameX = 0;
+    } else if (p.isReloading && p.equippedWeapon && p.equippedWeapon !== "none") {
+        const reloadClip = window.getAnimClip ? window.getAnimClip('reload') : null;
+        const wStats = weaponsDB[p.equippedWeapon] || {};
+        const reloadMs = Math.max(1, Number(wStats.reloadTime) || Number(p.reloadDuration) || 1000);
+        const reloadStart = Number(p.reloadStartTime) || 0;
+        const progress = reloadStart
+            ? Math.max(0, Math.min(1, (Date.now() - reloadStart) / reloadMs))
+            : 0;
+        state = "reload";
+        maxFrames = window.getFrameCount
+            ? window.getFrameCount(p.equippedWeapon, 'reload', dirIdx)
+            : (reloadClip ? reloadClip.frames : 8);
+        reloadProgress = progress;
+        displayFrameX = Math.min(maxFrames - 1, Math.floor(progress * maxFrames));
+    } else if (p.equippedWeapon && p.equippedWeapon !== "none"
+        && (WEAPONS[p.equippedWeapon] && WEAPONS[p.equippedWeapon].type === 'ranged')
+        && p.lastShotTime
+        && (Date.now() - p.lastShotTime) < Math.min(180, Number(WEAPONS[p.equippedWeapon].fireRate) || 300)) {
+        const shootClip = window.getAnimClip ? window.getAnimClip('shoot') : null;
+        const shootMs = Math.max(1, Math.min(180, Number(WEAPONS[p.equippedWeapon].fireRate) || 300));
+        shootProgress = Math.max(0, Math.min(1, (Date.now() - p.lastShotTime) / shootMs));
+        state = "shoot";
+        maxFrames = window.getFrameCount
+            ? window.getFrameCount(p.equippedWeapon, 'shoot', dirIdx)
+            : (shootClip ? shootClip.frames : 4);
+        displayFrameX = Math.min(maxFrames - 1, Math.floor(shootProgress * maxFrames));
     } else if (p.equippedWeapon && p.equippedWeapon !== "none") {
-        state = "walk_armed";
+        const armedClip = window.getAnimClip
+            ? window.getAnimClip(currentlyMoving ? 'walk_armed' : 'idle_armed')
+            : null;
         if (currentlyMoving) {
-            maxFrames = 6;
+            state = "walk_armed";
+            maxFrames = window.getFrameCount
+                ? window.getFrameCount(p.equippedWeapon, 'walk_armed', dirIdx)
+                : (armedClip ? armedClip.frames : 6);
         } else {
-            maxFrames = 6;
-            displayFrameX = 0;
+            state = "idle_armed";
+            maxFrames = window.getFrameCount
+                ? window.getFrameCount(p.equippedWeapon, 'idle_armed', dirIdx)
+                : (armedClip ? armedClip.frames : 8);
         }
     } else {
         state = currentlyMoving ? "walk_unarmed" : "idle";
         maxFrames = currentlyMoving ? 8 : 4;
     }
 
-    const safeFrameX = displayFrameX % maxFrames;
-    const baseRow = SKELETON_DATA.states[state] || 0;
+    // Skeleton editor preview override: drive state/dir/frame from the timeline.
+    if (p === window.player && window.skelPreviewOverride && window.skelPreviewOverride.active) {
+        const ov = window.skelPreviewOverride;
+        state = ov.state;
+        dirIdx = ov.dir;
+        displayFrameX = ov.frame;
+        maxFrames = Math.max(1, ov.frames || 1);
+    }
+
+    const safeFrameX = ((displayFrameX % maxFrames) + maxFrames) % maxFrames;
+    const clipConfig = window.getAnimClip
+        ? window.getAnimClip(state)
+        : { bodyState: state, bodyFrame: 'follow' };
+    const activeOverride = (p === window.player && window.skelPreviewOverride && window.skelPreviewOverride.active)
+        ? window.skelPreviewOverride
+        : null;
+    const bodyState = (activeOverride && activeOverride.bodyState) || clipConfig.bodyState || state;
+    const bodyFrame = (activeOverride && activeOverride.bodyFrame !== undefined)
+        ? activeOverride.bodyFrame
+        : (clipConfig.bodyFrame === 'follow' ? safeFrameX : (Number(clipConfig.bodyFrame) || 0));
+    const baseRow = SKELETON_DATA.states[bodyState] || 0;
     const offsetX = drawX - ((FRAME_WIDTH / 2) * zoom);
     const offsetY = drawY - ((FRAME_HEIGHT / 2) * zoom);
 
+    let frameFloat = safeFrameX;
+    if (activeOverride && activeOverride.animFrameFloat !== undefined) {
+        frameFloat = activeOverride.animFrameFloat;
+    } else if (state === 'reload') {
+        frameFloat = Math.min(maxFrames - 0.0001, (reloadProgress || 0) * maxFrames);
+    } else if (state === 'shoot') {
+        frameFloat = Math.min(maxFrames - 0.0001, (shootProgress || 0) * maxFrames);
+    } else if (window.getAnimFrameFloat) {
+        frameFloat = window.getAnimFrameFloat(p, state, dirIdx, safeFrameX, maxFrames);
+    }
+
     // --- ANCLAS Y POSICIONES BASE (SEGURO) ---
-    const fKey = getFrameKey(state, dirIdx, safeFrameX);
+    const fKey = getFrameKey(bodyState, dirIdx, bodyFrame);
     const rawAnchors = SKELETON_DATA.anchors[fKey] || {};
 
     const headAnc = rawAnchors.head || [0, 0];
@@ -132,9 +197,9 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
         // Montura
         const simulatedFrame = Math.floor(Date.now() / 250) % 8;
         wobbleY = WOBBLE_PATTERN[simulatedFrame] || 0;
-    } else if (displayFrameX === 0 && !p.isMoving && !p.isVisuallyMoving && p.equippedWeapon !== "none") {
-        // Si tiene arma y est� quieto, maxFrames de l�gica se congela a 1. p.frameX nunca avanza de 0.
-        // As� que usamos tambi�n el reloj interno global para que el personaje respire m�gicamente.
+    } else if (state === "idle_armed" || (displayFrameX === 0 && !p.isMoving && !p.isVisuallyMoving && p.equippedWeapon !== "none")) {
+        // idle_armed anima el arma por frame; el bob default conserva el reloj
+        // original de pared para que no se sienta atado a los frames (jitter).
         const simulatedFrame = Math.floor(Date.now() / 250) % 8;
         wobbleY = WOBBLE_PATTERN[simulatedFrame] || 0;
     } else {
@@ -142,11 +207,24 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
         wobbleY = WOBBLE_PATTERN[displayFrameX % 8] || 0;
     }
 
+    // Bob de cabeza/mano: por frame, default automático, o desactivado.
+    const bobMode = window.getBobMode
+        ? window.getBobMode(p.equippedWeapon, state, dirIdx)
+        : 'default';
+    if (bobMode === 'frame') {
+        const bobFrame = (window.getInterpMode && window.getInterpMode(p.equippedWeapon, state, dirIdx) === 'linear')
+            ? frameFloat
+            : safeFrameX;
+        wobbleY = window.getFrameBobY
+            ? window.getFrameBobY(p.equippedWeapon, state, dirIdx, bobFrame)
+            : 0;
+    } else if (bobMode === 'none') {
+        wobbleY = 0;
+    }
+
     // ILUSION NADAR: sin cuerpo, cabeza 14px mas abajo (sumergido)
     const swimDrop = (p.isSwimming ? 14 : 0) * zoom;
     const hideBody = !!p.isSwimming;
-    const handX = drawX + (handAnc[0] * zoom);
-    const handY = drawY + ((handAnc[1] + wobbleY) * zoom);
 
     // --- EXTRAER ESTADÍSTICAS Y CAPAS (Z-INDEX) ---
     let stats = {}; let d = {};
@@ -154,11 +232,49 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
 
     if (p.equippedWeapon && p.equippedWeapon !== "none" && weaponsDB[p.equippedWeapon]) {
         stats = weaponsDB[p.equippedWeapon];
-        d = stats.dirStats ? (stats.dirStats[dirIdx] || stats.dirStats[0] || {}) : {};
+        const baseStats = stats.dirStats ? (stats.dirStats[dirIdx] || stats.dirStats[0] || {}) : {};
+        d = window.getWeaponFrameStatsInterpolated
+            ? window.getWeaponFrameStatsInterpolated(p.equippedWeapon, state, dirIdx, frameFloat, baseStats)
+            : (window.getWeaponFrameStats
+                ? window.getWeaponFrameStats(p.equippedWeapon, state, dirIdx, safeFrameX, baseStats)
+                : baseStats);
         aZ = d.aZ !== undefined ? d.aZ : 1;
         wZ = d.wZ !== undefined ? d.wZ : 1;
         hZ = d.hZ !== undefined ? d.hZ : 1;
     }
+
+    // --- TRANSICIÓN ENTRE ESTADOS (reload → idle/walk, walk → idle, etc.) ---
+    const now = performance.now();
+    const interpChannels = window.getInterpChannels
+        ? window.getInterpChannels(p.equippedWeapon, state, dirIdx)
+        : null;
+
+    if (p._animState !== state) {
+        if (p._animState !== undefined && p._lastWeaponStats) {
+            p._animTransitionFrom = p._lastWeaponStats;
+            p._animTransitionFromWobble = Number(p._lastWobbleY) || 0;
+            p._animTransitionStart = now;
+            p._animTransitionMs = window.getTransitionMs
+                ? window.getTransitionMs(p.equippedWeapon, state, dirIdx)
+                : 120;
+        }
+        p._animState = state;
+    }
+
+    if (p._animTransitionFrom && p._animTransitionMs > 0) {
+        const t = Math.max(0, Math.min(1, (now - p._animTransitionStart) / p._animTransitionMs));
+        if (window.blendWeaponStats) {
+            d = window.blendWeaponStats(p._animTransitionFrom, d, t, interpChannels);
+        }
+        wobbleY = p._animTransitionFromWobble + (wobbleY - p._animTransitionFromWobble) * t;
+        if (t >= 1) p._animTransitionFrom = null;
+    }
+
+    p._lastWeaponStats = Object.assign({}, d);
+    p._lastWobbleY = wobbleY;
+
+    const handX = drawX + (handAnc[0] * zoom);
+    const handY = drawY + ((handAnc[1] + wobbleY) * zoom);
 
     // --- ROTACIÓN MATEMÁTICA AUTOMÁTICA (SOLO PARA MELEE) ---
     let baseAimAngle = 0; let dirM = 1;
@@ -292,7 +408,7 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
     if (!hideBody && dynBodyImg && dynBodyImg.complete && dynBodyImg.naturalWidth > 0) {
         ctx.drawImage(
             dynBodyImg,
-            safeFrameX * FRAME_WIDTH, (baseRow + dirIdx) * FRAME_HEIGHT, FRAME_WIDTH, FRAME_HEIGHT,
+            bodyFrame * FRAME_WIDTH, (baseRow + dirIdx) * FRAME_HEIGHT, FRAME_WIDTH, FRAME_HEIGHT,
             offsetX, offsetY, FRAME_WIDTH * zoom, FRAME_HEIGHT * zoom
         );
     }
@@ -435,9 +551,29 @@ window.finishGuide = function () {
 function _bobaDrawPortrait() {
     const cvs = document.getElementById('boba-tip-canvas');
     if (!cvs) return;
-    const cx = cvs.getContext('2d');
     const id = (typeof player !== 'undefined' && player && player.companions && player.companions[0]) || 'companion_boba';
     const img = window.loadedItemSprites && window.loadedItemSprites[id];
+
+    if (window.AargonPixiIcons) {
+        if (img && img.complete && img.naturalWidth > 0) {
+            window.AargonPixiIcons.set(cvs, {
+                img: img,
+                sx: 0,
+                sy: 0,
+                sw: 32,
+                sh: 32,
+                targetW: cvs.width,
+                targetH: cvs.height,
+                x: 0,
+                y: 0,
+                w: cvs.width,
+                h: cvs.height
+            }, true);
+        }
+        return;
+    }
+
+    const cx = cvs.getContext('2d');
     cx.imageSmoothingEnabled = false;
     cx.clearRect(0, 0, cvs.width, cvs.height);
     if (img && img.complete && img.naturalWidth > 0) {
@@ -512,15 +648,34 @@ function guideTip(text, sel, icon, next) {
     if (ic) {
         if (icon && icon.sheet === 'trash' && typeof trashSpritesheet !== 'undefined' && typeof CLIENT_TRASH_CATALOG !== 'undefined' && CLIENT_TRASH_CATALOG.length) {
             const t0 = CLIENT_TRASH_CATALOG[0];
-            const cx = ic.getContext('2d');
-            cx.imageSmoothingEnabled = false;
-            cx.clearRect(0, 0, ic.width, ic.height);
-            if (trashSpritesheet.complete && trashSpritesheet.naturalWidth > 0) {
-                cx.drawImage(trashSpritesheet, t0.sx, t0.sy, 16, 16, 0, 0, ic.width, ic.height);
+            if (window.AargonPixiIcons) {
+                if (trashSpritesheet.complete && trashSpritesheet.naturalWidth > 0) {
+                    window.AargonPixiIcons.set(ic, {
+                        img: trashSpritesheet,
+                        sx: t0.sx,
+                        sy: t0.sy,
+                        sw: 16,
+                        sh: 16,
+                        targetW: ic.width,
+                        targetH: ic.height,
+                        x: 0,
+                        y: 0,
+                        w: ic.width,
+                        h: ic.height
+                    }, true);
+                }
+            } else {
+                const cx = ic.getContext('2d');
+                cx.imageSmoothingEnabled = false;
+                cx.clearRect(0, 0, ic.width, ic.height);
+                if (trashSpritesheet.complete && trashSpritesheet.naturalWidth > 0) {
+                    cx.drawImage(trashSpritesheet, t0.sx, t0.sy, 16, 16, 0, 0, ic.width, ic.height);
+                }
+                ic.style.display = 'inline-block';
             }
-            ic.style.display = 'inline-block';
         } else {
-            ic.style.display = 'none';
+            if (window.AargonPixiIcons) window.AargonPixiIcons.setVisible(ic, false);
+            else ic.style.display = 'none';
         }
     }
     // Botón "Siguiente" opcional dentro del tip (para avanzar pasos)
@@ -1732,15 +1887,21 @@ const openQuickSwapDrawer = () => {
 
                     if (player.ammo <= 0) {
                         player.isReloading = true;
+                        player.reloadStartTime = Date.now();
+                        player.reloadDuration = stats.reloadTime;
                         playItemSound(itemId, 'reload', 0.6);
                         player.reloadTimeout = setTimeout(() => {
                             player.ammo = stats.magSize;
                             if (ws && ws.readyState === WebSocket.OPEN) ws.send(MessagePack.encode({ type: 'reload_weapon', weaponId: player.equippedWeapon }));
                             player.weaponAmmo[itemId] = stats.magSize;
                             player.isReloading = false;
+                            player.reloadStartTime = 0;
+                            player.reloadDuration = 0;
                         }, stats.reloadTime);
                     } else {
                         player.isReloading = false;
+                        player.reloadStartTime = 0;
+                        player.reloadDuration = 0;
                     }
                 } else {
                     player.ammo = Infinity;
@@ -1838,6 +1999,7 @@ let frameTimesTotal = 0; // Acumulador para promediar el Frame Time
 
 const uiAmmoDisplay = document.getElementById('ammo-display');
 const uiAmmoCurrent = document.getElementById('ammo-current');
+const uiAmmoSlash = document.getElementById('ammo-slash');
 const uiAmmoMax = document.getElementById('ammo-max');
 const uiPerfMonitor = document.getElementById('perf-monitor');
 
@@ -1850,6 +2012,37 @@ function setShadow(blur, color) {
     } else {
         ctx.shadowBlur = blur;
         ctx.shadowColor = color || 'transparent';
+    }
+}
+
+function ensureEditorPixiChunks(worldX, worldY, sig) {
+    if (typeof rebakeChunk !== 'function') return;
+    const chunkWorld = CHUNK_SIZE * TILE_SIZE;
+    const screenW = cachedScreenWidth / zoomLevel;
+    const screenH = cachedScreenHeight / zoomLevel;
+    const minCX = Math.floor((worldX - screenW / 2) / chunkWorld) - 1;
+    const maxCX = Math.floor((worldX + screenW / 2) / chunkWorld) + 1;
+    const minCY = Math.floor((worldY - screenH / 2) / chunkWorld) - 1;
+    const maxCY = Math.floor((worldY + screenH / 2) / chunkWorld) + 1;
+
+    if (!window.AargonChunkLayerSig) window.AargonChunkLayerSig = new Map();
+    const sigMap = window.AargonChunkLayerSig;
+
+    // Layer switches can invalidate many chunks at once. Rebuild only a few
+    // per frame so the editor never freezes; remaining chunks update next frames.
+    let budget = 3;
+
+    for (let cy = minCY; cy <= maxCY; cy++) {
+        for (let cx = minCX; cx <= maxCX; cx++) {
+            if (budget <= 0) return;
+            const key = `${cx},${cy}`;
+            const sigMismatch = sigMap.get(key) !== sig;
+            if (!sigMismatch && !dirtyChunks.has(key) && floorChunks.has(key)) continue;
+            rebakeChunk(cx, cy);
+            dirtyChunks.delete(key);
+            sigMap.set(key, sig);
+            budget--;
+        }
     }
 }
 
@@ -1876,6 +2069,11 @@ function _real_update(currentTime) {
     let dtScale = dtMs / FRAME_MIN_TIME;
     if (dtScale > 1.2) dtScale = 1.2;
     if (dtScale < 0.8) dtScale = 0.8;
+
+    if (window.AargonPerf) {
+        window.AargonPerf.startFrame();
+        window.AargonPerf.begin('logic');
+    }
 
     // 🎬 CINEMÁTICA DE GUÍA (Boba): zoom in -> mirada -> zoom out
     if (window.guide && window.guide.phase !== 'idle') {
@@ -1941,7 +2139,12 @@ function _real_update(currentTime) {
             const hexColor = currentFps >= 55 ? '#2ecc71' : (currentFps >= 30 ? '#f1c40f' : '#e74c3c');
             uiPerfMonitor.style.color = hexColor;
             uiPerfMonitor.style.borderColor = hexColor;
-            uiPerfMonitor.innerHTML = ` ${currentFps} FPS | ${avgFrameTime} ms`;
+            const pixiWorld = window.AargonPixiWorld;
+            const entityTag = (pixiWorld && pixiWorld.entitiesReady) ? '+E' : '';
+            const rendererTag = (window.AargonRenderer && window.AargonRenderer.isPixi)
+                ? (pixiWorld && pixiWorld.ready ? 'PIXI' + entityTag : (pixiWorld && pixiWorld.failed ? '2D!' : 'PIXI…'))
+                : '2D';
+            uiPerfMonitor.innerHTML = `${rendererTag} | ${currentFps} FPS | ${avgFrameTime} ms`;
             uiPerfMonitor.style.display = 'block';
         } else if (uiPerfMonitor) {
             uiPerfMonitor.style.display = 'none';
@@ -2007,8 +2210,6 @@ function _real_update(currentTime) {
     if (Math.hypot(player.worldX - prevRenderX, player.worldY - prevRenderY) > 80) {
         floorDirty = true;
     }
-    window._lastRenderX = player.worldX;
-    window._lastRenderY = player.worldY;
 
     // Use player position directly — no pixel-snap, just Math.floor at draw time
     let renderWorldX = player.worldX;
@@ -2241,7 +2442,10 @@ function _real_update(currentTime) {
 
         // 🛑 EL FIX 3: La animación se mantiene viva mientras resbales 
         // O mientras el cronómetro de 300ms siga activo.
-        if (player.kbX !== 0 || player.kbY !== 0 || (Date.now() - (player.staggerTimer || 0) < 1000)) {
+        const recoilRanged = player.equippedWeapon
+            && WEAPONS[player.equippedWeapon]
+            && WEAPONS[player.equippedWeapon].type === 'ranged';
+        if (!recoilRanged && (player.kbX !== 0 || player.kbY !== 0 || (Date.now() - (player.staggerTimer || 0) < 1000))) {
             player.isMoving = true;
         }
 
@@ -2376,6 +2580,15 @@ function _real_update(currentTime) {
             }
         }
     }
+
+    // Camera must use the final position after movement/collision this frame.
+    // Without this, the camera is one frame behind and the player visibly jitters.
+    if (!(window.camFocus && window.camFocus.active) && !window.camReturn) {
+        renderWorldX = player.worldX;
+        renderWorldY = player.worldY;
+    }
+    window._lastRenderX = player.worldX;
+    window._lastRenderY = player.worldY;
 
     // --- 3. SHOOTING & COMBAT PHYSICS ---
     // 🛑 EL FIX: Si el objeto no es un arma real, usamos las estadísticas de "none" (Manos vacías)
@@ -2614,20 +2827,22 @@ function _real_update(currentTime) {
                     }
                     // ==========================================================
 
-                    /// 💥 EL FIX: RETROCESO FÍSICO SUAVE (SELF-KNOCKBACK) 💥
+                    // Retroceso físico: empuja el cuerpo, pero el estado shoot
+                    // controla la pose; no se dispara la animación armedwalk.
                     const kbForce = Number(d.kb) || 0;
                     if (kbForce > 0) {
                         player.kbX = -(Math.cos(finalAngle) * (kbForce / 2));
                         player.kbY = -(Math.sin(finalAngle) * (kbForce / 2));
-
-                        // 🛑 EL FIX 2: Arrancamos el cronómetro de retroceso
                         player.staggerTimer = Date.now();
                     }
 
                 } else {
                     player.isReloading = true;
+                    player.reloadStartTime = Date.now();
+                    player.reloadDuration = currentWeaponStats.reloadTime;
                     playItemSound(player.equippedWeapon, 'reload', 0.7);
-                    setTimeout(() => {
+                    if (player.reloadTimeout) clearTimeout(player.reloadTimeout);
+                    player.reloadTimeout = setTimeout(() => {
                         player.ammo = currentWeaponStats.magSize;
                         player.weaponAmmo[player.equippedWeapon] = currentWeaponStats.magSize; // 💾 Sincronizar memoria
 
@@ -2637,6 +2852,8 @@ function _real_update(currentTime) {
                         }
 
                         player.isReloading = false;
+                        player.reloadStartTime = 0;
+                        player.reloadDuration = 0;
                     }, currentWeaponStats.reloadTime);
                 }
             }
@@ -2673,15 +2890,23 @@ function _real_update(currentTime) {
             // 🚀 EL FIX: Solo actualizar el DOM (texto HTML) si las balas o el estado de recarga realmente cambiaron
             if (window.lastRenderedAmmo !== player.ammo || window.lastRenderedReloading !== player.isReloading) {
                 if (player.isReloading) {
-                    uiAmmoCurrent.style.color = "#e74c3c";
-                    uiAmmoCurrent.innerText = "↻";
-                    uiAmmoMax.innerText = "RELOAD";
-                    uiAmmoDisplay.style.borderColor = "#e74c3c";
+                    if (uiAmmoCurrent) uiAmmoCurrent.style.display = 'none';
+                    if (uiAmmoSlash) uiAmmoSlash.style.display = 'none';
+                    if (uiAmmoMax) {
+                        uiAmmoMax.style.display = '';
+                        uiAmmoMax.innerText = "RELOAD";
+                    }
                 } else {
-                    uiAmmoCurrent.style.color = player.ammo > (maxAmmo * 0.3) ? "#2ecc71" : "#e74c3c";
-                    uiAmmoCurrent.innerText = player.ammo;
-                    uiAmmoMax.innerText = maxAmmo;
-                    uiAmmoDisplay.style.borderColor = "#f1c40f";
+                    if (uiAmmoCurrent) {
+                        uiAmmoCurrent.style.display = '';
+                        uiAmmoCurrent.style.color = player.ammo > (maxAmmo * 0.3) ? "#aaa" : "#e74c3c";
+                        uiAmmoCurrent.innerText = player.ammo;
+                    }
+                    if (uiAmmoSlash) uiAmmoSlash.style.display = '';
+                    if (uiAmmoMax) {
+                        uiAmmoMax.style.display = '';
+                        uiAmmoMax.innerText = maxAmmo;
+                    }
                 }
                 window.lastRenderedAmmo = player.ammo;
                 window.lastRenderedReloading = player.isReloading;
@@ -2803,6 +3028,108 @@ function _real_update(currentTime) {
         player.worldY = realPlayerY + (Math.sin(cinematicTimer) * 300);
     }
 
+    if (window.AargonPerf) window.AargonPerf.end('logic');
+
+    // 🧪 PHASE 2: optional Pixi floor renderer.
+    // It only owns the already-baked floor chunks (layers 0–7).
+    // Entities, overhead, effects and UI remain on Canvas2D.
+    // If Pixi is not ready or fails, this stays false and Canvas2D
+    // draws the floor exactly as before.
+    const pixiEditorActive = !!(
+        window.AargonRenderer && window.AargonRenderer.editorPixi &&
+        window.AargonPixiWorld && window.AargonPixiWorld.ready && !window.AargonPixiWorld.failed
+    );
+    document.body.classList.toggle('editor-pixi-active', !!(pixiEditorActive && editMode));
+
+    if (pixiEditorActive && editMode) {
+        window.AargonEditorPixiActive = true;
+        const editorSig = String((typeof activeLayer !== 'undefined') ? activeLayer : -1) + '|' +
+            ((typeof hiddenLayers !== 'undefined') ? Array.from(hiddenLayers).sort((a, b) => a - b).join(',') : '');
+        window.__editorPixiSig = editorSig;
+        ensureEditorPixiChunks(renderWorldX, renderWorldY, editorSig);
+        window.__editorPixiPrev = true;
+    } else {
+        window.AargonEditorPixiActive = false;
+        window.__editorPixiSig = '';
+        if (window.__editorPixiPrev) {
+            window.__editorPixiPrev = false;
+            try {
+                // Chunks were baked with editor alpha/hidden layers.
+                // Drop them so the normal renderer rebuilds cleanly.
+                floorChunks.forEach(c => { if (c) c.width = 0; });
+                overheadChunks.forEach(c => { if (c) c.width = 0; });
+                floorChunks.clear();
+                overheadChunks.clear();
+                dirtyChunks.clear();
+            } catch (e) { }
+            window.AargonChunkLayerSig = new Map();
+        }
+    }
+
+    let pixiFloorActive = false;
+    const pixiEditorState = (pixiEditorActive && editMode) ? {
+        activeLayer: (typeof activeLayer !== 'undefined') ? activeLayer : -1,
+        hiddenLayers: (typeof hiddenLayers !== 'undefined') ? hiddenLayers : null,
+        showGridOverlay: (typeof showGridOverlay !== 'undefined') ? !!showGridOverlay : false,
+        showCollisionOverlay: (typeof showCollisionOverlay !== 'undefined') ? !!showCollisionOverlay : false,
+        showLogicOverlay: (typeof showLogicOverlay !== 'undefined') ? !!showLogicOverlay : false,
+        worldMode: (typeof worldMode !== 'undefined') ? worldMode : 'paint',
+        mapSelectionBox: (typeof mapSelectionBox !== 'undefined') ? mapSelectionBox : null,
+        mapSelectStart: (typeof mapSelectStart !== 'undefined') ? mapSelectStart : null,
+        mapSelectEnd: (typeof mapSelectEnd !== 'undefined') ? mapSelectEnd : null,
+        isDraggingMapBox: (typeof isDraggingMapBox !== 'undefined') ? !!isDraggingMapBox : false,
+        isDraggingSelection: (typeof isDraggingSelection !== 'undefined') ? !!isDraggingSelection : false,
+        draggedTilesBuffer: (typeof draggedTilesBuffer !== 'undefined') ? draggedTilesBuffer : [],
+        dragOriginalMinX: (typeof dragOriginalMinX !== 'undefined') ? dragOriginalMinX : 0,
+        dragOriginalMinY: (typeof dragOriginalMinY !== 'undefined') ? dragOriginalMinY : 0,
+        selectedGrid: (typeof selectedGrid !== 'undefined') ? selectedGrid : null,
+        editorMouseGridX: (typeof editorMouseGridX !== 'undefined') ? editorMouseGridX : 0,
+        editorMouseGridY: (typeof editorMouseGridY !== 'undefined') ? editorMouseGridY : 0,
+        inspectingCoord: (typeof inspectingCoord !== 'undefined') ? inspectingCoord : null,
+        pointerSeen: !!window.__editorPointerSeen,
+        showSafeZoneVisuals: (typeof showSafeZoneVisuals !== 'undefined') ? !!showSafeZoneVisuals : false,
+        activeZoneFilter: (typeof activeZoneFilter !== 'undefined') ? activeZoneFilter : 'all',
+        safeZones: (typeof safeZones !== 'undefined') ? safeZones : [],
+        isTouchDevice: (typeof isTouchDevice !== 'undefined') ? !!isTouchDevice : false,
+        tileSize: (typeof TILE_SIZE !== 'undefined') ? TILE_SIZE : 16
+    } : null;
+
+    if (window.AargonPerf) window.AargonPerf.begin('pixi');
+    if (window.AargonPixiWorld && (!editMode || pixiEditorActive)) {
+        try {
+            pixiFloorActive = !!window.AargonPixiWorld.renderFrame({
+                worldX: renderWorldX,
+                worldY: renderWorldY,
+                zoom: zoomLevel,
+                screenW: cachedScreenWidth,
+                screenH: cachedScreenHeight,
+                dpr: window.devicePixelRatio || 1,
+                renderScale: dynamicRenderScale,
+                underRoof: !!isUnderRoof,
+                editor: pixiEditorState
+            });
+        } catch (e) {
+            console.warn('[AargonPixiWorld] frame failed, Canvas2D fallback:', e);
+            pixiFloorActive = false;
+        }
+    }
+    if (window.AargonPerf) window.AargonPerf.end('pixi');
+    const pixiPropsActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.propsReady);
+    const pixiEntitiesActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.entitiesReady && (!editMode || pixiEditorActive));
+    const pixiOverheadActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.overheadReady);
+    const pixiBasesActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.basesReady && (!editMode || pixiEditorActive));
+    const pixiCompanionsActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.companionsReady && (!editMode || pixiEditorActive));
+    const pixiFxActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.fxReady);
+    const pixiWeatherActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.weatherReady);
+    const pixiLabelsActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.labelsReady && (!editMode || pixiEditorActive));
+    const pixiShopsActive = !!(window.AargonPixiWorld && window.AargonPixiWorld.shopsReady && (!editMode || pixiEditorActive));
+
+    if (window.AargonPixiWorld && window.AargonPixiWorld.setEditorMode) {
+        window.AargonPixiWorld.setEditorMode(!!editMode && !pixiEditorActive);
+    }
+    if (window.AargonCutover) window.AargonCutover.sync(editMode);
+
+    if (window.AargonPerf) window.AargonPerf.begin('render');
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
     ctx.imageSmoothingEnabled = false;
     ctx.webkitImageSmoothingEnabled = false;
@@ -2963,9 +3290,11 @@ function _real_update(currentTime) {
     // 🚀 EL FIX: Declaramos las variables de cámara AFUERA para que el techo también pueda usarlas
     let dX = 0, dY = 0, dW = 0, dH = 0;
 
+    if (window.AargonPerf) window.AargonPerf.begin('floor');
     if (editMode) {
-        // En Modo Editor necesitamos ver las transparencias capa por capa
-        drawWorldLayers(0, 7);
+        // En Modo Editor necesitamos ver las transparencias capa por capa.
+        // Con el viewport Pixi, las capas ya vienen horneadas con su alpha.
+        if (!pixiEditorActive) drawWorldLayers(0, 7);
     } else {
         const centerCol = Math.floor(player.worldX / TILE_SIZE);
         const centerRow = Math.floor(player.worldY / TILE_SIZE);
@@ -3000,12 +3329,14 @@ function _real_update(currentTime) {
             if (!activeChunkKeys.has(chunkKey)) {
                 canvas.width = 0; // Liberar RAM
                 floorChunks.delete(chunkKey);
+                if (window.AargonChunkVersions) window.AargonChunkVersions.delete(chunkKey);
             }
         });
         overheadChunks.forEach((canvas, chunkKey) => {
             if (!activeChunkKeys.has(chunkKey)) {
                 canvas.width = 0; // Liberar RAM
                 overheadChunks.delete(chunkKey);
+                if (window.AargonChunkVersions) window.AargonChunkVersions.delete(chunkKey);
             }
         });
 
@@ -3051,10 +3382,17 @@ function _real_update(currentTime) {
                     const drawW = Math.floor(rawDx2) - drawX;
                     const drawH = Math.floor(rawDy2) - drawY;
 
-                    ctx.drawImage(fCanvas, drawX, drawY, drawW, drawH);
+                    // Pixi already rendered this floor layer below the Canvas2D.
+                    if (!pixiFloorActive) {
+                        ctx.drawImage(fCanvas, drawX, drawY, drawW, drawH);
+                    }
                 }
             }
         }
+    }
+    if (window.AargonPerf) {
+        window.AargonPerf.end('floor');
+        window.AargonPerf.begin('world');
     }
 
     // =========================================================
@@ -3062,7 +3400,7 @@ function _real_update(currentTime) {
     // El tile de color en sí está oculto, pero dibujamos encima
     // todo lo que la lógica debe mostrar (armas de tienda, precios, etc.)
     // =========================================================
-    if (!editMode) {
+    if ((!editMode || !pixiEditorActive) && !pixiShopsActive) {
         const l15screenW = cachedScreenWidth / zoomLevel;
         const l15screenH = cachedScreenHeight / zoomLevel;
         const l15startCol = Math.floor((renderWorldX - (l15screenW / 2)) / TILE_SIZE) - 1;
@@ -3081,9 +3419,11 @@ function _real_update(currentTime) {
         ctx.lineJoin = 'round';
         ctx.lineWidth = 2 * zoomLevel;
         ctx.strokeStyle = 'black';
+        ctx.globalAlpha = (editMode && typeof activeLayer !== 'undefined' && activeLayer !== 15) ? 0.3 : 1;
 
         for (let gy = l15startRow; gy <= l15endRow; gy++) {
             for (let gx = l15startCol; gx <= l15endCol; gx++) {
+                if (editMode && typeof hiddenLayers !== 'undefined' && hiddenLayers.has && hiddenLayers.has(15)) continue;
                 const l15key = getMapKey(gx, gy, 15);
                 const l15tile = worldMap.get(l15key);
                 if (!l15tile) continue;
@@ -3144,7 +3484,7 @@ function _real_update(currentTime) {
         const iDrawX = Math.floor(screenCenterX + (item.x - renderWorldX) * zoomLevel);
         const iDrawY = Math.floor(screenCenterY + (item.y - renderWorldY) * zoomLevel);
 
-        if (trashSpritesheet.complete && trashSpritesheet.naturalWidth > 0) {
+        if (!pixiPropsActive && trashSpritesheet.complete && trashSpritesheet.naturalWidth > 0) {
             const drawSize = 16 * zoomLevel;
             // Extrae exactamente el cuadrito usando item.sx y item.sy que mandó el servidor
             ctx.drawImage(
@@ -3163,19 +3503,21 @@ function _real_update(currentTime) {
         const hDrawX = Math.floor(screenCenterX + (hole.x - renderWorldX) * zoomLevel);
         const hDrawY = Math.floor(screenCenterY + (hole.y - renderWorldY) * zoomLevel);
 
-        // El hoyo se desvanece suavemente antes de desaparecer
-        ctx.globalAlpha = Math.min(1, hole.life / 50);
+        if (!pixiPropsActive) {
+            // El hoyo se desvanece suavemente antes de desaparecer
+            ctx.globalAlpha = Math.min(1, hole.life / 50);
 
-        ctx.fillStyle = "rgba(62, 39, 35, 0.8)"; // Café oscuro tierra
-        ctx.beginPath();
-        // Dibujamos un óvalo para que parezca que está en perspectiva 3D
-        ctx.ellipse(hDrawX, hDrawY, 12 * zoomLevel, 6 * zoomLevel, 0, 0, Math.PI * 2);
-        ctx.fill();
+            ctx.fillStyle = "rgba(62, 39, 35, 0.8)"; // Café oscuro tierra
+            ctx.beginPath();
+            // Dibujamos un óvalo para que parezca que está en perspectiva 3D
+            ctx.ellipse(hDrawX, hDrawY, 12 * zoomLevel, 6 * zoomLevel, 0, 0, Math.PI * 2);
+            ctx.fill();
 
-        // Bordecito interior para darle profundidad
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.5)";
-        ctx.lineWidth = 1 * zoomLevel;
-        ctx.stroke();
+            // Bordecito interior para darle profundidad
+            ctx.strokeStyle = "rgba(0, 0, 0, 0.5)";
+            ctx.lineWidth = 1 * zoomLevel;
+            ctx.stroke();
+        }
 
         if (hole.life <= 0) digHoles.splice(i, 1);
     }
@@ -3224,22 +3566,42 @@ function _real_update(currentTime) {
             p.isVisuallyMoving = true;
         }
 
-        // 3. Animación local para otros jugadores (Usando isVisuallyMoving)
-        p.tickCount = p.tickCount || 0;
-        p.tickCount++;
-
-        const speedMod = p.isVisuallyMoving ? 1 : 2;
-
+        // 3. Animación local para otros jugadores (FPS por estado/dirección)
+        const pArmed = !!(p.equippedWeapon && p.equippedWeapon !== "none");
+        const pMoving = !!p.isVisuallyMoving;
+        const pAnimState = pArmed
+            ? (pMoving ? 'walk_armed' : 'idle_armed')
+            : (pMoving ? 'walk_unarmed' : 'idle');
         let maxFrames = 4;
-        if (p.equippedWeapon && p.equippedWeapon !== "none") {
-            maxFrames = p.isVisuallyMoving ? 6 : 1;
+
+        if (pArmed) {
+            const pClip = window.getAnimClip ? window.getAnimClip(pAnimState) : null;
+            maxFrames = pClip ? pClip.frames : (pMoving ? 6 : 8);
         } else {
-            maxFrames = p.isVisuallyMoving ? 8 : 4;
+            maxFrames = pMoving ? 8 : 4;
         }
 
-        if (p.tickCount > player.ticksPerFrame * speedMod) {
-            p.tickCount = 0;
-            p.frameX = (p.frameX + 1) % maxFrames;
+        if (p.lastAnimState !== pAnimState) {
+            p.lastAnimState = pAnimState;
+            p.animTime = 0;
+            p.frameX = 0;
+        }
+
+        if (maxFrames > 1) {
+            const fps = window.getAnimFpsFor
+                ? window.getAnimFpsFor(p.equippedWeapon, pAnimState, p.frameY)
+                : 12;
+            const frameMs = 1000 / Math.max(1, fps);
+            const now = performance.now();
+            if (!p.animTime) p.animTime = now;
+            const elapsed = now - p.animTime;
+            if (elapsed >= frameMs) {
+                const steps = Math.floor(elapsed / frameMs);
+                p.animTime += steps * frameMs;
+                p.frameX = ((Number(p.frameX) || 0) + steps) % maxFrames;
+            }
+        } else {
+            p.frameX = 0;
         }
 
         if (p.frameY > 3) p.frameY = 0; // Escudo anti-crash
@@ -3255,11 +3617,11 @@ function _real_update(currentTime) {
             ctx.globalAlpha = 0.6;
         }
         // 🐾 Compañero DEBAJO del jugador (su sombra no queda encima)
-        drawCompanionSprite(ctx, p, pDrawX, pDrawY, zoomLevel);
+        if (!pixiCompanionsActive) drawCompanionSprite(ctx, p, pDrawX, pDrawY, zoomLevel);
         // 👇 DIBUJO LIMPIO DEL ENSAMBLADOR 👇
-        drawModularCharacter(ctx, p, pDrawX, pDrawY, zoomLevel);
+        if (!pixiEntitiesActive) drawModularCharacter(ctx, p, pDrawX, pDrawY, zoomLevel);
 
-        if (isHit && !p.isDead) {
+        if (!pixiEntitiesActive && isHit && !p.isDead) {
             ctx.fillStyle = "rgba(255, 0, 0, 0.5)";
             ctx.beginPath(); ctx.arc(pDrawX, pDrawY, 12 * zoomLevel, 0, Math.PI * 2); ctx.fill();
         }
@@ -3273,7 +3635,9 @@ function _real_update(currentTime) {
     const localIsHit = (localTimeSinceHit < 150);
 
     const isStaggering = (Date.now() - (player.staggerTimer || 0) < 300) || Math.abs(player.kbX) > 0.2 || Math.abs(player.kbY) > 0.2;
-    if (isStaggering && player.equippedWeapon !== "none") {
+    const staggerWeapon = player.equippedWeapon && WEAPONS[player.equippedWeapon];
+    const staggerAllowsAnim = !(staggerWeapon && staggerWeapon.type === 'ranged');
+    if (staggerAllowsAnim && isStaggering && player.equippedWeapon !== "none") {
         player.staggerTick = (player.staggerTick || 0) + 1;
         if (player.staggerTick > 4) {
             player.staggerTick = 0;
@@ -3297,18 +3661,18 @@ function _real_update(currentTime) {
         : screenCenterY;
 
     // 🐾 Compañero DEBAJO del jugador
-    drawCompanionSprite(ctx, player, myDrawX, myDrawY, zoomLevel);
+    if (!pixiCompanionsActive) drawCompanionSprite(ctx, player, myDrawX, myDrawY, zoomLevel);
     // 👇 DIBUJO LIMPIO DEL ENSAMBLADOR PARA TI 👇
-    drawModularCharacter(ctx, player, myDrawX, myDrawY, zoomLevel);
+    if (!pixiEntitiesActive) drawModularCharacter(ctx, player, myDrawX, myDrawY, zoomLevel);
 
-    if (localIsHit && !player.isDead) {
+    if (!pixiEntitiesActive && localIsHit && !player.isDead) {
         ctx.fillStyle = "rgba(255, 0, 0, 0.5)";
         ctx.beginPath(); ctx.arc(myDrawX, myDrawY, 12 * zoomLevel, 0, Math.PI * 2); ctx.fill();
     }
     ctx.shadowBlur = 0; ctx.globalAlpha = 1.0;
 
     // ✨ Glow del ítem objetivo del guide (para que sepa cuál comprar)
-    if (window.guide && window.guide.itemGlow) {
+    if (!pixiFxActive && window.guide && window.guide.itemGlow) {
         const _gt = window.guide.itemGlow;
         const _gwx = _gt.tx * TILE_SIZE + 8, _gwy = _gt.ty * TILE_SIZE + 8;
         const _gsx = Math.floor(screenCenterX + (_gwx - renderWorldX) * zoomLevel);
@@ -3328,7 +3692,7 @@ function _real_update(currentTime) {
     }
 
     // --- MUZZLE FLASHES DRAW & UPDATE ---
-    if (window.muzzleFlashes && window.muzzleFlashes.length > 0) {
+    if (!pixiFxActive && window.muzzleFlashes && window.muzzleFlashes.length > 0) {
         for (let m = window.muzzleFlashes.length - 1; m >= 0; m--) {
             const mf = window.muzzleFlashes[m];
             mf.life -= dtScale;
@@ -3373,6 +3737,7 @@ function _real_update(currentTime) {
     }
 
     // --- DRAW PROJECTILES DINÁMICOS (CON TRACERS) ---
+    if (!pixiFxActive) {
     for (let p of projectiles) {
         if (!p.active) continue; // 🛑 IGNORAR BALAS APAGADAS
         const pDrawX = Math.floor(screenCenterX + (p.x - renderWorldX) * zoomLevel);
@@ -3412,30 +3777,92 @@ function _real_update(currentTime) {
             ctx.shadowBlur = 0;
         }
     }
+    }
     // Reset shadows so the rest of the game doesn't glow!
     ctx.shadowBlur = 0;
 
     // --- ISLA DINÁMICA AVATAR (Simplificado para evitar lag) ---
     const avatarCanvas = document.getElementById('island-avatar');
-    if (avatarCanvas && headImg && headImg.complete) {
-        const aCtx = avatarCanvas.getContext('2d');
-        aCtx.clearRect(0, 0, avatarCanvas.width, avatarCanvas.height);
-        if (player.isDead) aCtx.globalAlpha = 0.3;
-        // Antes decía 48, 48, 48, 48
-        aCtx.drawImage(headImg, player.frameX * FRAME_SIZE, player.frameY * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE, -4, -8, 24, 24);
-        aCtx.globalAlpha = 1.0;
+    const equippedAvatarHead = player && player.equipped ? player.equipped.head : null;
+    const dynamicHeadImg = (equippedAvatarHead && window.loadedItemSprites && window.loadedItemSprites[equippedAvatarHead])
+        ? window.loadedItemSprites[equippedAvatarHead]
+        : headImg;
+
+    if (avatarCanvas && dynamicHeadImg && dynamicHeadImg.complete) {
+        const dir = Math.max(0, Math.min(3, player.frameY | 0));
+        const headW = FRAME_WIDTH;
+        const headH = (dynamicHeadImg.naturalHeight || dynamicHeadImg.height) / 4;
+
+        let srcX = 0;
+        let srcY = dir * headH;
+        let srcW = headW;
+        let srcH = headH;
+
+        // Tight crop around the visible head pixels so the side directions read clearly.
+        if (typeof headTightBox === 'function') {
+            const box = headTightBox(dynamicHeadImg, dir, headW, headH);
+            if (box && box.w > 0 && box.h > 0) {
+                srcX = box.x;
+                srcY = dir * headH + box.y;
+                srcW = box.w;
+                srcH = box.h;
+            }
+        }
+
+        const pad = 1;
+        const scale = Math.min(
+            (avatarCanvas.width - pad * 2) / srcW,
+            (avatarCanvas.height - pad * 2) / srcH
+        );
+        const drawW = srcW * scale;
+        const drawH = srcH * scale;
+
+        if (window.AargonPixiIcons) {
+            window.AargonPixiIcons.set(avatarCanvas, {
+                img: dynamicHeadImg,
+                sx: srcX,
+                sy: srcY,
+                sw: srcW,
+                sh: srcH,
+                targetW: avatarCanvas.width,
+                targetH: avatarCanvas.height,
+                x: (avatarCanvas.width - drawW) / 2,
+                y: (avatarCanvas.height - drawH) / 2,
+                w: drawW,
+                h: drawH,
+                alpha: player.isDead ? 0.3 : 1
+            });
+        } else {
+            const aCtx = avatarCanvas.getContext('2d');
+            aCtx.clearRect(0, 0, avatarCanvas.width, avatarCanvas.height);
+            aCtx.imageSmoothingEnabled = false;
+            if (player.isDead) aCtx.globalAlpha = 0.3;
+            aCtx.drawImage(
+                dynamicHeadImg,
+                srcX, srcY, srcW, srcH,
+                (avatarCanvas.width - drawW) / 2,
+                (avatarCanvas.height - drawH) / 2,
+                drawW, drawH
+            );
+            aCtx.globalAlpha = 1.0;
+        }
     }
 
     // --- ⚽ SOCCER MINIGAME DRAW ---
-    if (window.soccerMinigame && window.soccerMinigame.ball.active) {
+    if (!pixiFxActive && window.soccerMinigame && window.soccerMinigame.ball.active) {
         const camOffX = screenCenterX - (renderWorldX * zoomLevel);
         const camOffY = screenCenterY - (renderWorldY * zoomLevel);
         window.soccerMinigame.draw(ctx, camOffX, camOffY, zoomLevel);
     }
 
+    if (window.AargonPerf) {
+        window.AargonPerf.end('world');
+        window.AargonPerf.begin('overhead');
+    }
+
     // === 3. DRAW OVERHEAD LAYERS (ABOVE PLAYER: L8 - L15) ===
     if (editMode) {
-        drawWorldLayers(8, 15); // En modo editor seguimos dibujando manual para ver las transparencias
+        if (!pixiEditorActive) drawWorldLayers(8, 15);
     } else {
         // 🌟 MAGIA PURA: 1 sola instrucción en vez de miles de iteraciones
         if (isUnderRoof) ctx.globalAlpha = 0.3; // Hacer techos transparentes si estás en casa
@@ -3474,13 +3901,21 @@ function _real_update(currentTime) {
                     const drawW = Math.floor(rawDx2) - drawX;
                     const drawH = Math.floor(rawDy2) - drawY;
 
-                    ctx.drawImage(oCanvas, drawX, drawY, drawW, drawH);
+                    if (!pixiOverheadActive) {
+                        ctx.drawImage(oCanvas, drawX, drawY, drawW, drawH);
+                    }
                 }
             }
         }
         ctx.globalAlpha = 1.0;
     }
+    if (window.AargonPerf) {
+        window.AargonPerf.end('overhead');
+        window.AargonPerf.begin('fx');
+    }
+
     // === DIBUJAR UI Y SPRITE DE TODAS LAS BASES (TURF WARS) ===
+    if (!pixiBasesActive) {
     const activeBasesToDraw = (typeof getAllTurfBases === 'function') ? getAllTurfBases() : (centralBase ? [centralBase] : []);
     for (let bIdx = 0; bIdx < activeBasesToDraw.length; bIdx++) {
         const base = activeBasesToDraw[bIdx];
@@ -3615,9 +4050,12 @@ function _real_update(currentTime) {
             ctx.setLineDash([]);
         }
     }
+    }
 
     // === 6. DRAW EDIT MODE UI (SELECTION BOXES) ===
-    if (editMode) { // <--- VOLVER A ABRIR PARA TODO EL EDITOR
+    // With the Pixi editor viewport, grid/collision/logic/selection/ghost
+    // overlays are rendered by AargonPixiWorld instead of Canvas2D.
+    if (editMode && !pixiEditorActive) { // <--- VOLVER A ABRIR PARA TODO EL EDITOR
 
         // === 6.1 DRAW EDITOR OVERLAYS (COLLISIONS & LOGIC) ===
         if (showCollisionOverlay || showLogicOverlay) {
@@ -3854,7 +4292,7 @@ function _real_update(currentTime) {
 
     // === DIBUJAR EL FOGONAZO (MUZZLE FLASH) ===
     // Dura solo 50 milisegundos en pantalla tras cada disparo
-    if (Date.now() - lastShotTime < 50 && player.equippedWeapon !== "none") {
+    if (!pixiFxActive && Date.now() - lastShotTime < 50 && player.equippedWeapon !== "none") {
         const stats = WEAPONS[player.equippedWeapon];
 
         // 🛑 EL FIX: Solo dibujar la luz brillante si el arma es "ranged"
@@ -3930,9 +4368,11 @@ function _real_update(currentTime) {
         const pTopLeftY = pCenterY - (scaledHeight / 2);
 
         const currentHp = p.hp !== undefined ? p.hp : 100;
-        drawHealthBar(pTopLeftX, pTopLeftY, currentHp, 100, scaledWidth, p.lastHpUpdateTime);
-        drawDynamicBubble(p.message, p.messageTimer, p.isTyping, p.isSpeaking, pTopLeftX, pTopLeftY, scaledWidth);
-        drawNametag(p, pTopLeftX, pTopLeftY, scaledWidth, scaledHeight, getColorForString(p.username));
+        if (!pixiLabelsActive) {
+            drawHealthBar(pTopLeftX, pTopLeftY, currentHp, 100, scaledWidth, p.lastHpUpdateTime);
+            drawDynamicBubble(p.message, p.messageTimer, p.isTyping, p.isSpeaking, pTopLeftX, pTopLeftY, scaledWidth);
+            drawNametag(p, pTopLeftX, pTopLeftY, scaledWidth, scaledHeight, getColorForString(p.username));
+        }
 
         // ⏱️ Decrement locally so bubble fades without needing constant network updates
         if (p.messageTimer > 0) p.messageTimer--;
@@ -3942,9 +4382,11 @@ function _real_update(currentTime) {
     const myTopLeftX = myDrawX - (scaledWidth / 2);
     const myTopLeftY = myDrawY - (scaledHeight / 2);
 
-    drawHealthBar(myTopLeftX, myTopLeftY, player.hp, player.maxHp || 100, scaledWidth, player.lastHpUpdateTime);
-    drawDynamicBubble(player.message, player.messageTimer, player.isTyping, player.isSpeaking, myTopLeftX, myTopLeftY, scaledWidth);
-    drawNametag(player, myTopLeftX, myTopLeftY, scaledWidth, scaledHeight, "#f1c40f");
+    if (!pixiLabelsActive) {
+        drawHealthBar(myTopLeftX, myTopLeftY, player.hp, player.maxHp || 100, scaledWidth, player.lastHpUpdateTime);
+        drawDynamicBubble(player.message, player.messageTimer, player.isTyping, player.isSpeaking, myTopLeftX, myTopLeftY, scaledWidth);
+        drawNametag(player, myTopLeftX, myTopLeftY, scaledWidth, scaledHeight, "#f1c40f");
+    }
 
     if (player.messageTimer > 0) {
         player.messageTimer--;
@@ -3954,6 +4396,7 @@ function _real_update(currentTime) {
     }
 
     // === DIBUJAR NÚMEROS DE DAÑO (CON POOLING) ===
+    if (!pixiLabelsActive) {
     for (let i = 0; i < MAX_FX; i++) {
         let dt = damageTexts[i];
         if (!dt.active) continue; // Ignorar los apagados
@@ -3979,8 +4422,10 @@ function _real_update(currentTime) {
         if (dt.life <= 0) dt.active = false; // 🛑 LA MAGIA: Apagar en vez de splice()
     }
     ctx.globalAlpha = 1.0;
+    }
 
     // === 💥 DIBUJAR EFECTOS DE IMPACTO (CON POOLING) 💥 ===
+    if (!pixiFxActive) {
     for (let i = 0; i < MAX_FX; i++) {
         let spark = hitSparks[i];
         if (!spark.active) continue; // Ignorar apagados
@@ -4003,10 +4448,13 @@ function _real_update(currentTime) {
         if (spark.life <= 0) spark.active = false;
     }
     ctx.globalAlpha = 1.0;
+    }
 
     // === POLVO (DUST FX, pool propio en js/fx_dust.js) ===
-    if (typeof updateDust === 'function') { try { updateDust(); } catch (e) { if (!window.__dustErr) { window.__dustErr = 1; console.error('[DUST-LOOP]', e); } } }
-    if (typeof drawDust === 'function') { try { drawDust(ctx, screenCenterX, screenCenterY, renderWorldX, renderWorldY, zoomLevel); } catch (e) { if (!window.__dustErr) { window.__dustErr = 1; console.error('[DUST-LOOP]', e); } } }
+    if (!pixiFxActive) {
+        if (typeof updateDust === 'function') { try { updateDust(); } catch (e) { if (!window.__dustErr) { window.__dustErr = 1; console.error('[DUST-LOOP]', e); } } }
+        if (typeof drawDust === 'function') { try { drawDust(ctx, screenCenterX, screenCenterY, renderWorldX, renderWorldY, zoomLevel); } catch (e) { if (!window.__dustErr) { window.__dustErr = 1; console.error('[DUST-LOOP]', e); } } }
+    }
 
     // ==========================================================
     // ⛅ AMBIENT WEATHER & DAY/NIGHT ENGINE ⛅
@@ -4023,7 +4471,7 @@ function _real_update(currentTime) {
         isNight = (currentHour >= 18 || currentHour < 6);
     }
 
-    if (isNight) {
+    if (isNight && !pixiWeatherActive) {
         // Creates a gradient that is transparent near the player and dark blue/black at the edges
         const lanternGradient = ctx.createRadialGradient(
             screenCenterX, screenCenterY - (20 * zoomLevel), 40 * zoomLevel, // Inner light circle
@@ -4043,7 +4491,7 @@ function _real_update(currentTime) {
     // ⛅ AMBIENT WEATHER & DAY/NIGHT ENGINE ⛅
     // ==========================================================
     // 2. RAIN PARTICLE SYSTEM (Screen-space) WITH SPLASHES (OBJECT POOLING)
-    if (gameSettings.rainEnabled && !isUnderRoof) {
+    if (!pixiWeatherActive && gameSettings.rainEnabled && !isUnderRoof) {
 
         // 1. Activar 3 gotas nuevas por frame (buscar las que estén apagadas)
         let spawned = 0;
@@ -4107,10 +4555,16 @@ function _real_update(currentTime) {
     // Adentro de update(), en lugar de if (isMapOpen) drawMinimap(); pon esto:
     if (isMapOpen) {
         const now = Date.now();
-        if (now - lastMinimapUpdate > 1200) { // Actualiza el mapa cada 200ms (5 FPS)
+        const minimapInterval = (window.AargonPixiMinimap && window.AargonPixiMinimap.ready) ? 250 : 1200;
+        if (now - lastMinimapUpdate > minimapInterval) {
             drawMinimap();
             lastMinimapUpdate = now;
         }
+    }
+
+    if (window.AargonPerf) {
+        window.AargonPerf.end('fx');
+        window.AargonPerf.end('render');
     }
 
     // Restaurar la posición física real para que la red y la física sigan perfectas
@@ -4132,6 +4586,7 @@ function _real_update(currentTime) {
     // ==========================================================
     // 🌐 7. MOTOR DE RED SINCRONIZADO (CERO JSON.STRINGIFY LAG)
     // ==========================================================
+    if (window.AargonPerf) window.AargonPerf.begin('network');
     networkTimer += dtMs;
 
     if (networkTimer >= NETWORK_TICK_RATE) {
@@ -4180,6 +4635,11 @@ function _real_update(currentTime) {
                 window.lastForceSendTime = timeNow;
             }
         }
+    }
+
+    if (window.AargonPerf) {
+        window.AargonPerf.end('network');
+        window.AargonPerf.endFrame();
     }
 }
 

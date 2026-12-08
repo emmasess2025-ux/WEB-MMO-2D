@@ -549,8 +549,9 @@
         <label>Image File (.png)</label>
         <input type="file" id="asset-file" accept=".png" style="margin-bottom: 15px; color: #fff; font-family: monospace;">
 
-        <div style="display: flex; justify-content: center; margin-bottom: 15px; background: rgba(0,0,0,0.3); border: 1px dashed #555; padding: 10px; min-height: 80px; border-radius: 4px;">
-            <canvas id="asset-canvas" style="max-width: 100%; max-height: 150px; display: none;"></canvas>
+        <div id="asset-preview-box" style="display: flex; justify-content: center; align-items: center; margin-bottom: 15px; background: rgba(0,0,0,0.3); border: 1px dashed #555; padding: 10px; min-height: 80px; border-radius: 4px;">
+            <canvas id="asset-canvas" style="max-width: 100%; max-height: 150px; display: none; image-rendering: pixelated;"></canvas>
+            <img id="asset-preview-img" alt="" style="max-width: 100%; max-height: 150px; display: none; image-rendering: pixelated;">
         </div>
 
         <div class="buttons">
@@ -559,10 +560,78 @@
         </div>
     </div>
 
-            
-
+    <script src="js/vendor/pixi.min.js?v=8"></script>
 
 <script>
+    var assetPreviewApp = null;
+    var assetPreviewTexture = null;
+    var assetPreviewUrl = null;
+
+    async function renderAssetPreview(img) {
+        var canvas = document.getElementById('asset-canvas');
+        var fallback = document.getElementById('asset-preview-img');
+        if (!canvas) return;
+
+        if (!window.PIXI) {
+            if (fallback) {
+                fallback.src = img.src;
+                fallback.style.display = 'block';
+            }
+            canvas.style.display = 'none';
+            return;
+        }
+
+        try {
+            canvas.style.display = 'block';
+            if (fallback) fallback.style.display = 'none';
+
+            if (!assetPreviewApp) {
+                assetPreviewApp = new PIXI.Application();
+                await assetPreviewApp.init({
+                    canvas: canvas,
+                    width: 1,
+                    height: 1,
+                    backgroundAlpha: 0,
+                    antialias: false,
+                    autoDensity: false,
+                    resolution: 1,
+                    preference: 'webgl',
+                    autoStart: false,
+                    sharedTicker: false
+                });
+            }
+
+            var maxW = 320;
+            var maxH = 150;
+            var scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+            var drawW = Math.max(1, Math.round(img.naturalWidth * scale));
+            var drawH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+            assetPreviewApp.renderer.resize(drawW, drawH);
+            assetPreviewApp.stage.removeChildren();
+
+            if (assetPreviewTexture) {
+                assetPreviewTexture.destroy(true);
+                assetPreviewTexture = null;
+            }
+
+            assetPreviewTexture = PIXI.Texture.from(img);
+            assetPreviewTexture.source.scaleMode = 'nearest';
+            var sprite = new PIXI.Sprite(assetPreviewTexture);
+            sprite.width = drawW;
+            sprite.height = drawH;
+            assetPreviewApp.stage.addChild(sprite);
+            assetPreviewApp.renderer.render(assetPreviewApp.stage);
+        } catch (e) {
+            console.error('[Studio] Pixi asset preview failed:', e);
+            if (fallback) {
+                fallback.src = img.src;
+                fallback.style.display = 'block';
+            }
+            canvas.style.display = 'none';
+        }
+    }
+
     function openAssetsModal() {
         document.getElementById('assets-modal').style.display = 'block';
     }
@@ -587,31 +656,32 @@
         }
 
         const fileInput = document.getElementById("asset-file");
-        const canvas = document.getElementById("asset-canvas");
-        const ctx = canvas ? canvas.getContext("2d") : null;
         const btnUpload = document.getElementById("btn-upload-asset");
 
         let currentFile = null;
+        let currentImage = null;
 
         if (fileInput) {
             fileInput.addEventListener("change", (e) => {
                 const file = e.target.files[0];
                 if (!file) return;
 
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                    const img = new Image();
-                    img.onload = () => {
-                        canvas.width = img.width;
-                        canvas.height = img.height;
-                        ctx.clearRect(0, 0, canvas.width, canvas.height);
-                        ctx.drawImage(img, 0, 0);
-                        canvas.style.display = "block";
-                        currentFile = file;
-                    };
-                    img.src = event.target.result;
+                if (assetPreviewUrl) {
+                    URL.revokeObjectURL(assetPreviewUrl);
+                    assetPreviewUrl = null;
+                }
+
+                assetPreviewUrl = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    currentFile = file;
+                    currentImage = img;
+                    renderAssetPreview(img);
                 };
-                reader.readAsDataURL(file);
+                img.onerror = () => {
+                    console.error('[Studio] Could not load selected asset image.');
+                };
+                img.src = assetPreviewUrl;
             });
         }
 
@@ -639,8 +709,8 @@
                 
                 formData.append("planetId", pId);
                 formData.append("ownerId", oId);
-                formData.append("width", canvas.width);
-                formData.append("height", canvas.height);
+                formData.append("width", currentImage ? currentImage.naturalWidth : 0);
+                formData.append("height", currentImage ? currentImage.naturalHeight : 0);
 
                 btnUpload.innerText = "Uploading...";
                 btnUpload.disabled = true;

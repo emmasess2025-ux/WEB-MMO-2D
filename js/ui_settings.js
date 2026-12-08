@@ -347,15 +347,27 @@ window.addEventListener('DOMContentLoaded', () => {
     const delPass = document.getElementById('delete-account-password-input');
     const delConfirm = document.getElementById('confirm-delete-account-btn');
     const delCancel = document.getElementById('cancel-delete-account-btn');
+    const optionsModalEl = document.getElementById('options-modal');
+    let deleteModalOpenedFromOptions = false;
 
     function closeDeleteModal() {
         if (delModal) delModal.style.display = 'none';
         if (delInput) delInput.value = '';
         if (delPass) delPass.value = '';
-        if (delConfirm) { delConfirm.disabled = true; delConfirm.style.opacity = '0.45'; delConfirm.style.cursor = 'not-allowed'; delConfirm.innerText = 'Eliminar'; }
+        if (delConfirm) {
+            delConfirm.disabled = true;
+            delConfirm.style.opacity = '0.45';
+            delConfirm.style.cursor = 'not-allowed';
+            delConfirm.innerText = (typeof t === 'function') ? t('deleteAccount.confirm') : 'Eliminar cuenta';
+        }
+        if (deleteModalOpenedFromOptions && optionsModalEl) {
+            optionsModalEl.style.display = 'flex';
+        }
+        deleteModalOpenedFromOptions = false;
     }
     function validateDeleteForm() {
-        const okText = delInput && delInput.value.trim().toLowerCase() === 'eliminar cuenta';
+        const typed = delInput ? delInput.value.trim().toLowerCase() : '';
+        const okText = typed === 'eliminar cuenta' || typed === 'delete account';
         const okPass = delPass && delPass.value.length > 0;
         const ok = !!(okText && okPass);
         if (delConfirm) {
@@ -366,6 +378,10 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     if (openDelBtn && delModal) {
         openDelBtn.addEventListener('click', () => {
+            if (optionsModalEl && optionsModalEl.style.display === 'flex') {
+                deleteModalOpenedFromOptions = true;
+                optionsModalEl.style.display = 'none';
+            }
             delModal.style.display = 'flex';
             if (delInput) { delInput.value = ''; delInput.focus(); }
         });
@@ -379,7 +395,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (delConfirm.disabled) return;
             if (!window.ws || window.ws.readyState !== WebSocket.OPEN) { alert('No hay conexión con el servidor.'); return; }
             window.ws.send(MessagePack.encode({ type: 'delete_account', password: delPass ? delPass.value : '' }));
-            delConfirm.innerText = 'Eliminando...';
+            delConfirm.innerText = (typeof t === 'function') ? t('deleteAccount.deleting') : 'Eliminando...';
             delConfirm.disabled = true;
             delConfirm.style.opacity = '0.45';
         });
@@ -395,4 +411,40 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     loadSettings();
+
+    // Testing/QA override: ?scale=75 or ?scale=67
+    // Applies only in memory; does not overwrite the saved setting.
+    try {
+        const scaleParam = new URLSearchParams(window.location.search).get('scale');
+        if (scaleParam !== null) {
+            const requested = parseInt(scaleParam, 10);
+            if (Number.isFinite(requested)) {
+                gameSettings.renderScale = Math.max(50, Math.min(100, requested));
+                dynamicRenderScale = gameSettings.renderScale / 100;
+                if (typeof resize === 'function') resize();
+                console.info('[Settings] renderScale override = ' + gameSettings.renderScale + '%');
+            }
+        }
+
+        // Testing/QA override: ?zoom=2 forces a fixed zoom without pinching.
+        const zoomParam = new URLSearchParams(window.location.search).get('zoom');
+        if (zoomParam !== null) {
+            const requestedZoom = parseFloat(zoomParam);
+            if (Number.isFinite(requestedZoom)) {
+                const minZ = (typeof MIN_ZOOM !== 'undefined') ? MIN_ZOOM : 0.9;
+                const maxZ = (typeof MAX_ZOOM !== 'undefined') ? MAX_ZOOM : 2.9;
+                zoomLevel = Math.max(minZ, Math.min(maxZ, requestedZoom));
+                console.info('[Settings] zoom override = ' + zoomLevel);
+            }
+        }
+
+        // Testing/QA overrides: ?rain=1 / ?rain=0 / ?night=1 / ?night=0
+        const rainParam = new URLSearchParams(window.location.search).get('rain');
+        if (rainParam === '1') gameSettings.rainEnabled = true;
+        else if (rainParam === '0') gameSettings.rainEnabled = false;
+
+        const nightParam = new URLSearchParams(window.location.search).get('night');
+        if (nightParam === '1') gameSettings.timeMode = 'night';
+        else if (nightParam === '0') gameSettings.timeMode = 'day';
+    } catch (e) { }
 });

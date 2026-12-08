@@ -26,8 +26,9 @@
         content="Form squads, build your base, and survive the wasteland in this completely player-driven browser MMO. Play the pre-alpha now.">
     <meta name="twitter:image" content="lp/aargon.png">
 
-    <!-- Modern Typography -->
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700;900&display=swap" rel="stylesheet">
+    <!-- Modern Typography (self-hosted, no Google Fonts request) -->
+    <link rel="preload" href="fonts/outfit-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/fonts.css?v=2">
 
     <!-- MessagePack for Auth -->
     <script src="https://cdn.jsdelivr.net/npm/@msgpack/msgpack/dist.es5+umd/msgpack.min.js"></script>

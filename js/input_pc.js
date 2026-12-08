@@ -95,10 +95,30 @@ window.addEventListener('mousedown', (e) => {
                 const clickX = (e.clientX - SCX) / ZS + RX;
                 const clickY = (e.clientY - SCY) / ZS + RY;
                 const gx = Math.floor(clickX / TS), gy = Math.floor(clickY / TS);
-                const tile = (typeof worldMap !== 'undefined' && typeof getMapKey === 'function') ? worldMap.get(getMapKey(gx, gy, 15)) : null;
-                if (tile && tile.scriptId && tile.requiresClick && window.player) {
+                const tileKey = (typeof getMapKey === 'function') ? getMapKey(gx, gy, 15) : '';
+                const tile = (typeof worldMap !== 'undefined' && tileKey) ? worldMap.get(tileKey) : null;
+                window.AargonLastLogicClick = {
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    usedRX: RX,
+                    usedRY: RY,
+                    usedSCX: SCX,
+                    usedSCY: SCY,
+                    zoom: ZS,
+                    clickX: clickX,
+                    clickY: clickY,
+                    gx: gx,
+                    gy: gy,
+                    key: tileKey,
+                    found: !!tile,
+                    requiresClick: !!(tile && tile.requiresClick),
+                    triggerType: tile ? tile.triggerType : null,
+                    itemId: tile ? tile.itemId : null,
+                    distance: window.player ? Math.hypot(window.player.worldX - clickX, window.player.worldY - clickY) : null
+                };
+                if (tile && tile.requiresClick && window.player) {
                     if (Math.hypot(window.player.worldX - clickX, window.player.worldY - clickY) < TS * 4) {
-                        if (typeof sendTileInteract === 'function') sendTileInteract(gx, gy, 15, 'click');
+                        if (tile.scriptId && typeof sendTileInteract === 'function') sendTileInteract(gx, gy, 15, 'click');
                         if (tile.triggerType && tile.triggerType !== 'none' && typeof executeTileLogic === 'function') {
                             try { executeTileLogic(tile, gx + ',' + gy); } catch (err) {}
                         }

@@ -34,6 +34,294 @@ const SKELETON_DATA = {
 function getFrameKey(state, dir, frameX) {
     return `${state}_${dir}_${frameX}`;
 }
+
+// Configuración de clips. bodyState/bodyFrame separan el frame del cuerpo
+// del frame de animación del arma.
+var ANIM_CLIPS = {
+    idle: {
+        frames: 4, fps: 12, loop: true,
+        bodyState: 'idle', bodyFrame: 'follow', bobMode: 'default',
+        transitionMs: 120
+    },
+    idle_armed: {
+        frames: 8, fps: 8, loop: true,
+        bodyState: 'walk_armed', bodyFrame: 0, bobMode: 'frame',
+        transitionMs: 120
+    },
+    walk_armed: {
+        frames: 6, fps: 12, loop: true,
+        bodyState: 'walk_armed', bodyFrame: 'follow', bobMode: 'default',
+        transitionMs: 100
+    },
+    reload: {
+        frames: 8, fps: 8, loop: false,
+        bodyState: 'walk_armed', bodyFrame: 0, bobMode: 'none',
+        timing: 'reloadTime', interpMode: 'linear',
+        transitionMs: 160
+    },
+    shoot: {
+        frames: 4, fps: 12, loop: false,
+        bodyState: 'walk_armed', bodyFrame: 0, bobMode: 'none',
+        timing: 'shootTime', interpMode: 'linear',
+        transitionMs: 60
+    },
+    walk_unarmed: {
+        frames: 8, fps: 12, loop: true,
+        bodyState: 'walk_unarmed', bodyFrame: 'follow', bobMode: 'default',
+        transitionMs: 100
+    },
+    sit: {
+        frames: 1, fps: 1, loop: true,
+        bodyState: 'sit', bodyFrame: 0, bobMode: 'default',
+        transitionMs: 120
+    }
+};
+window.AargonAnimClips = ANIM_CLIPS;
+
+function getAnimClip(state) {
+    return ANIM_CLIPS[state] || ANIM_CLIPS.idle;
+}
+window.getAnimClip = getAnimClip;
+
+function getFrameCount(weaponId, state, dir) {
+    var clip = getAnimClip(state);
+    var def = Math.max(1, Number(clip.frames) || 1);
+    var db = window.weaponsDB;
+
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        var count = stats && stats.frameCounts && stats.frameCounts[state];
+        if (count) return Math.max(1, Math.min(64, Number(count) || def));
+    }
+    return def;
+}
+window.getFrameCount = getFrameCount;
+
+// FPS de un estado por arma y dirección.
+function getAnimFpsFor(weaponId, state, dir, fallback) {
+    var db = window.weaponsDB;
+    var clip = getAnimClip(state);
+    var def = fallback !== undefined ? fallback : clip.fps;
+
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        if (stats) {
+            var fps = stats.animFps && stats.animFps[state];
+            if (!fps && state === 'walk_armed') fps = stats.fps;
+            if (fps) return Math.max(1, Math.min(60, Number(fps) || def));
+        }
+    }
+    return def;
+}
+window.getAnimFpsFor = getAnimFpsFor;
+
+// Modo de bob (cabeza/mano) por arma/estado/dirección.
+function getBobMode(weaponId, state, dir) {
+    var clip = getAnimClip(state);
+    var db = window.weaponsDB;
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        if (stats && stats.bobMode && stats.bobMode[state]) return stats.bobMode[state];
+    }
+    return clip.bobMode || 'default';
+}
+window.getBobMode = getBobMode;
+
+function getFrameBobY(weaponId, state, dir, frame) {
+    var db = window.weaponsDB;
+    var stats = null;
+
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+    }
+    if (!stats || !stats.animFrames) return 0;
+
+    function rawBobAt(fr) {
+        var data = stats.animFrames[state] && stats.animFrames[state][fr];
+        return data && data.bobY !== undefined ? (Number(data.bobY) || 0) : 0;
+    }
+
+    var clip = getAnimClip(state);
+    var frames = getFrameCount(weaponId, state, dir);
+    var f = Number(frame) || 0;
+    var f0 = Math.floor(f);
+    var t = f - f0;
+    var f1 = clip.loop === false ? Math.min(f0 + 1, frames - 1) : (f0 + 1) % frames;
+    var a = rawBobAt(f0);
+    var b = rawBobAt(f1);
+    return a + (b - a) * t;
+}
+window.getFrameBobY = getFrameBobY;
+
+// Interpolación entre frames (solo canales numéricos de transformación).
+var LERP_FIELDS = [
+    'wX', 'wY', 'wRot',
+    'hX', 'hY', 'hRot',
+    'aX', 'aY', 'aRot',
+    'bobY',
+    'hitX', 'hitY', 'hitRot', 'hitLen', 'hitWid'
+];
+var ANGLE_FIELDS = { wRot: true, hRot: true, aRot: true, hitRot: true };
+var FIELD_CHANNEL = {
+    wX: 'w', wY: 'w', wRot: 'w',
+    hX: 'h', hY: 'h', hRot: 'h',
+    aX: 'acc', aY: 'acc', aRot: 'acc',
+    bobY: 'bob',
+    hitX: 'hit', hitY: 'hit', hitRot: 'hit', hitLen: 'hit', hitWid: 'hit'
+};
+var DEFAULT_INTERP_CHANNELS = { h: true, w: true, bob: true, hit: true, acc: true };
+
+function getInterpChannels(weaponId, state, dir) {
+    var out = {
+        h: DEFAULT_INTERP_CHANNELS.h,
+        w: DEFAULT_INTERP_CHANNELS.w,
+        bob: DEFAULT_INTERP_CHANNELS.bob,
+        hit: DEFAULT_INTERP_CHANNELS.hit,
+        acc: DEFAULT_INTERP_CHANNELS.acc
+    };
+    var db = window.weaponsDB;
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        var channels = stats && stats.interpChannels && stats.interpChannels[state];
+        if (channels) {
+            for (var key in out) {
+                if (Object.prototype.hasOwnProperty.call(channels, key)) {
+                    out[key] = !!channels[key];
+                }
+            }
+        }
+    }
+    return out;
+}
+window.getInterpChannels = getInterpChannels;
+
+function getTransitionMs(weaponId, state, dir) {
+    var clip = getAnimClip(state);
+    var db = window.weaponsDB;
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        var ms = stats && stats.transitionMs && stats.transitionMs[state];
+        if (ms !== undefined && ms !== null) {
+            return Math.max(0, Math.min(1000, Number(ms) || 0));
+        }
+    }
+    return Math.max(0, Math.min(1000, Number(clip.transitionMs) || 120));
+}
+window.getTransitionMs = getTransitionMs;
+
+function blendWeaponStats(from, to, t, channels) {
+    var out = {};
+    for (var key in to) {
+        if (Object.prototype.hasOwnProperty.call(to, key)) out[key] = to[key];
+    }
+    if (!from) return out;
+
+    t = Math.max(0, Math.min(1, Number(t) || 0));
+    LERP_FIELDS.forEach(function (field) {
+        if (channels && channels[FIELD_CHANNEL[field]] === false) return;
+        var a = Number(from[field]);
+        var b = Number(out[field]);
+        if (!isFinite(a) || !isFinite(b)) return;
+        out[field] = ANGLE_FIELDS[field] ? lerpAngle(a, b, t) : (a + (b - a) * t);
+    });
+    return out;
+}
+window.blendWeaponStats = blendWeaponStats;
+
+function getInterpMode(weaponId, state, dir) {
+    var clip = getAnimClip(state);
+    var db = window.weaponsDB;
+    if (weaponId && weaponId !== 'none' && db && db[weaponId] && db[weaponId].dirStats) {
+        var stats = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0];
+        if (stats && stats.interpMode && stats.interpMode[state]) {
+            return stats.interpMode[state];
+        }
+    }
+    return clip.interpMode || 'step';
+}
+window.getInterpMode = getInterpMode;
+
+function lerpAngle(a, b, t) {
+    var delta = ((b - a + 180) % 360 + 360) % 360 - 180;
+    return a + delta * t;
+}
+
+function getWeaponFrameStatsInterpolated(weaponId, state, dir, frameFloat, baseStats) {
+    var mode = getInterpMode(weaponId, state, dir);
+    var clip = getAnimClip(state);
+
+    if (mode !== 'linear') {
+        return getWeaponFrameStats(weaponId, state, dir, Math.floor(frameFloat), baseStats);
+    }
+
+    var frames = getFrameCount(weaponId, state, dir);
+    var base = Math.floor(frameFloat);
+    var t = frameFloat - base;
+    var f0 = ((base % frames) + frames) % frames;
+    var f1 = clip.loop === false ? Math.min(f0 + 1, frames - 1) : (f0 + 1) % frames;
+
+    var d0 = getWeaponFrameStats(weaponId, state, dir, f0, baseStats);
+    var d1 = getWeaponFrameStats(weaponId, state, dir, f1, baseStats);
+    var channels = getInterpChannels(weaponId, state, dir);
+    var out = {};
+    for (var key in d0) {
+        if (Object.prototype.hasOwnProperty.call(d0, key)) out[key] = d0[key];
+    }
+
+    LERP_FIELDS.forEach(function (field) {
+        if (channels[FIELD_CHANNEL[field]] === false) return;
+        var a = Number(d0[field]);
+        var b = Number(d1[field]);
+        if (!isFinite(a) || !isFinite(b)) return;
+        out[field] = ANGLE_FIELDS[field] ? lerpAngle(a, b, t) : (a + (b - a) * t);
+    });
+
+    return out;
+}
+window.getWeaponFrameStatsInterpolated = getWeaponFrameStatsInterpolated;
+
+function getAnimFrameFloat(p, state, dir, displayFrameX, maxFrames) {
+    var fps = getAnimFpsFor(p && p.equippedWeapon, state, dir);
+    var frameMs = 1000 / Math.max(1, fps);
+    var elapsed = p && p.animTime ? (performance.now() - p.animTime) : 0;
+    var frac = Math.max(0, Math.min(0.999, elapsed / frameMs));
+    return ((Number(displayFrameX) || 0) + frac) % Math.max(1, maxFrames);
+}
+window.getAnimFrameFloat = getAnimFrameFloat;
+
+// Compatibilidad con la primera fase de FPS de caminar.
+function getWalkFpsFor(weaponId, dir) {
+    return getAnimFpsFor(weaponId, 'walk_armed', dir, 12);
+}
+window.getWalkFpsFor = getWalkFpsFor;
+
+// Mezcla los valores base de una dirección con los overrides por frame.
+function getWeaponFrameStats(weaponId, state, dir, frame, baseStats) {
+    var base = baseStats;
+    var db = window.weaponsDB;
+
+    if (!base && weaponId && db && db[weaponId] && db[weaponId].dirStats) {
+        base = db[weaponId].dirStats[dir] || db[weaponId].dirStats[0] || {};
+    }
+    if (!base) base = {};
+
+    var out = {};
+    for (var key in base) {
+        if (Object.prototype.hasOwnProperty.call(base, key)) out[key] = base[key];
+    }
+
+    var stateFrames = base.animFrames && base.animFrames[state];
+    var frameData = stateFrames && stateFrames[frame];
+    if (frameData) {
+        for (var fkey in frameData) {
+            if (Object.prototype.hasOwnProperty.call(frameData, fkey)) {
+                out[fkey] = frameData[fkey];
+            }
+        }
+    }
+    return out;
+}
+window.getWeaponFrameStats = getWeaponFrameStats;
 // 🚀 EL FIX DE RENDIMIENTO: Lluvia reciclable (Object Pool)
 const MAX_RAIN = 150;
 window.rainParticles = Array.from({ length: MAX_RAIN }, () => ({
@@ -151,6 +439,13 @@ function updateLoadingBar(text) {
 const floorChunks = new Map();
 const overheadChunks = new Map();
 const dirtyChunks = new Set();
+const chunkVersions = new Map();
+
+// Phase 2: bridge used by the optional Pixi floor renderer.
+// Canvas2D remains the source of truth and the fallback.
+window.AargonFloorChunks = floorChunks;
+window.AargonOverheadChunks = overheadChunks;
+window.AargonChunkVersions = chunkVersions;
 
 let chunksBakedZoom = 0; // Track zoom level
 
@@ -174,9 +469,15 @@ function rebakeChunk(cx, cy) {
     const startX = cx * CHUNK_SIZE;
     const startY = cy * CHUNK_SIZE;
 
+    // Editor Pixi: respect active/hidden layers when baking chunk textures.
+    const editorPixiBake = !!(window.AargonEditorPixiActive && typeof editMode !== 'undefined' && editMode);
+    const hiddenLayerSet = (editorPixiBake && typeof hiddenLayers !== 'undefined') ? hiddenLayers : null;
+    const editorActiveLayer = (editorPixiBake && typeof activeLayer !== 'undefined') ? activeLayer : -1;
+    const maxOverheadLayer = editorPixiBake ? 15 : 14;
+
     for (let r = startY; r < startY + CHUNK_SIZE; r++) {
         for (let c = startX; c < startX + CHUNK_SIZE; c++) {
-            for (let l = 8; l <= 14; l++) {
+            for (let l = 8; l <= maxOverheadLayer; l++) {
                 if (worldMap.has(`${c},${r},${l}`)) {
                     hasOverhead = true;
                     break;
@@ -223,14 +524,22 @@ function rebakeChunk(cx, cy) {
     }
 
     // Dibujar solo los tiles que pertenecen a este chunk en escala 1:1 (PERFECT PIXEL)
+    const maxBakeLayer = editorPixiBake ? 15 : 14;
     for (let r = startY; r < startY + CHUNK_SIZE; r++) {
         for (let c = startX; c < startX + CHUNK_SIZE; c++) {
-            for (let l = 0; l <= 14; l++) {
+            for (let l = 0; l <= maxBakeLayer; l++) {
                 const tileData = worldMap.get(`${c},${r},${l}`);
                 if (!tileData) continue;
+                if (editorPixiBake && hiddenLayerSet && hiddenLayerSet.has(l)) continue;
 
                 let targetCtx = (l >= 8) ? oCtx : fCtx;
                 if (!targetCtx) continue;
+
+                if (editorPixiBake) {
+                    targetCtx.globalAlpha = (l === editorActiveLayer) ? 1 : 0.3;
+                } else {
+                    targetCtx.globalAlpha = 1;
+                }
 
                 const tsData = getTilesetData(tileData.tileId);
                 if (!tsData || !tsData.img) continue;
@@ -258,10 +567,55 @@ function rebakeChunk(cx, cy) {
             }
         }
     }
+
+    if (fCtx) fCtx.globalAlpha = 1;
+    if (oCtx) oCtx.globalAlpha = 1;
+
+    // Bump the version after the chunk canvas has been repainted so
+    // the Pixi floor bridge knows when to re-upload its GPU texture.
+    if (window.AargonChunkVersions) {
+        window.AargonChunkVersions.set(chunkKey, (window.AargonChunkVersions.get(chunkKey) || 0) + 1);
+    }
+    if (window.AargonPerf) window.AargonPerf.count('chunkBake');
 }
 
 // 🚀 EL FIX FÍSICO: Map() y Claves Numéricas
 const worldMap = new Map();
+
+// Editor hot-reload safety net: any worldMap mutation while editMode is active
+// marks its chunk dirty, even if the caller forgot to do it.
+(function wrapEditorWorldMapDirty() {
+    const originalSet = worldMap.set.bind(worldMap);
+    const originalDelete = worldMap.delete.bind(worldMap);
+    const originalClear = worldMap.clear.bind(worldMap);
+
+    function markKeyDirty(key) {
+        window.AargonWorldMapRevision = (window.AargonWorldMapRevision || 0) + 1;
+        if (typeof editMode === 'undefined' || !editMode) return;
+        if (typeof markChunkDirty !== 'function') return;
+        const parts = String(key).split(',');
+        const x = Number(parts[0]);
+        const y = Number(parts[1]);
+        if (Number.isFinite(x) && Number.isFinite(y)) markChunkDirty(x, y);
+    }
+
+    worldMap.set = function (key, value) {
+        const result = originalSet(key, value);
+        markKeyDirty(key);
+        return result;
+    };
+    worldMap.delete = function (key) {
+        const result = originalDelete(key);
+        markKeyDirty(key);
+        return result;
+    };
+    worldMap.clear = function () {
+        if (typeof editMode !== 'undefined' && editMode) {
+            for (const key of worldMap.keys()) markKeyDirty(key);
+        }
+        return originalClear();
+    };
+})();
 
 function getMapKey(x, y, l) {
     return `${x},${y},${l}`;
@@ -418,6 +772,25 @@ canvas.addEventListener('touchend', (e) => {
     }
 });
 
+// PC: mouse wheel zoom while the skeleton editor is open.
+// Listen on window so it also works over the visible Pixi canvas.
+window.addEventListener('wheel', (e) => {
+    const skel = document.getElementById('skeleton-editor');
+    if (!skel || skel.style.display === 'none') return;
+    const target = e.target;
+    const isGameCanvas = target && (target.id === 'pixi-world-canvas' || target.id === 'gameCanvas');
+    if (!isGameCanvas) return;
+    e.preventDefault();
+    const step = 0.1;
+    if (e.deltaY < 0) {
+        zoomLevel = Math.min(MAX_ZOOM, zoomLevel + step);
+    } else {
+        zoomLevel = Math.max(MIN_ZOOM, zoomLevel - step);
+    }
+}, { passive: false });
+
+window.getAargonZoom = function () { return zoomLevel; };
+
 // (PC Inputs handled in js/input_pc.js)
 // 🖼️ Normaliza rutas de assets. GitHub Pages es case-sensitive: fuerza la
 // carpeta 'companions' a minúsculas y añade cache-buster para evitar 404 cacheados.
@@ -429,8 +802,8 @@ window.fixAssetUrl = function (url) {
 // 🚶 Velocidad base GLOBAL de todos los jugadores (ajusta solo este número)
 const PLAYER_BASE_SPEED = 3;
 const player = {
-    worldX: 0,
-    worldY: 0,
+    worldX: -981,
+    worldY: -1030,
     speed: PLAYER_BASE_SPEED,
     vx: 0,
     vy: 0,
@@ -553,6 +926,7 @@ const appTray = document.getElementById('app-tray');
 const appAuth = document.getElementById('app-auth'); // The Login App Icon
 const closeAuthBtn = document.getElementById('close-auth-btn'); // The X on the card
 let isLoggedIn = false; // Tracks if we should log in or log out
+window.isLoggedIn = false;
 const authLoginView = document.getElementById('auth-login-view');
 const authSignoutView = document.getElementById('auth-signout-view');
 const confirmSignoutBtn = document.getElementById('confirm-signout-btn');
@@ -606,13 +980,23 @@ if (appArgemsBtn) {
         console.log('[POLICY] Tienda de Argems oculta en app nativa. Compras disponibles solo en la web.');
     } else {
         appArgemsBtn.addEventListener('click', () => {
-            if (!player || !player.accountId) return alert("⚠️ You must log in to buy Argems.");
             hideTrayForModal();
+            const _argemsMsg = document.getElementById('argems-msg');
+            if (!player || !player.accountId) {
+                argemsModal.style.display = 'flex';
+                if (_argemsMsg) {
+                    _argemsMsg.textContent = (typeof t === 'function')
+                        ? t('argems.loginRequired')
+                        : 'You must be logged in to buy Argems.';
+                }
+                return;
+            }
+            if (_argemsMsg) _argemsMsg.textContent = '';
             argemsModal.style.display = 'flex';
 
             // Update header balance
             argemsBalanceDisplay.innerHTML = `${player.gems || 0} <img src="items/icons/argem.png" alt="Argem" style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;">`;
-            argemsStoreGrid.innerHTML = '<div style="color: white; text-align: center; width: 100%; grid-column: 1 / -1;">Loading packages...</div>';
+            argemsStoreGrid.innerHTML = '<div class="argem-loading">' + ((typeof t === 'function') ? t('argems.loading') : 'Loading packages...') + '</div>';
 
             // Fetch packages from server
             if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
@@ -873,7 +1257,11 @@ const mapModal = document.getElementById('map-modal');
 const closeMap = document.getElementById('close-map');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const mapPlayerCount = document.getElementById('map-player-count');
-const mCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+// In Pixi mode the minimap canvas is owned by AargonPixiMinimap, so we must
+// not create a 2D context (that would block WebGL on the same canvas).
+let mCtx = (window.AargonRenderer && window.AargonRenderer.isPixi)
+    ? null
+    : (minimapCanvas ? minimapCanvas.getContext('2d') : null);
 
 let isMapOpen = false;
 
@@ -893,7 +1281,14 @@ mapToggle.addEventListener('click', () => {
         const isTouch = (typeof window !== 'undefined' && window && (window.isTouchDevice || (('ontouchstart' in window) || (navigator.maxTouchPoints > 0))));
         const w = isTouch ? Math.min(Math.floor(window.innerWidth * 0.92), 380) : Math.min(Math.floor(window.innerWidth * 0.9), 1000);
         const h = isTouch ? Math.min(Math.floor(window.innerHeight * 0.5), 320) : Math.min(Math.floor(window.innerHeight * 0.7), 640);
-        if (minimapCanvas && w > 200 && h > 200) { minimapCanvas.width = w; minimapCanvas.height = h; }
+        if (minimapCanvas && w > 200 && h > 200) {
+            if (window.AargonPixiMinimap && window.AargonPixiMinimap.ready) {
+                window.AargonPixiMinimap.resize(w, h);
+            } else {
+                minimapCanvas.width = w;
+                minimapCanvas.height = h;
+            }
+        }
     } catch (e) { }
     // Auto-center the map when opening
     mapOffsetX = 0; mapOffsetY = 0;
@@ -949,6 +1344,12 @@ let mmLastCameraY = -999999;
 let mmLastZoom = -1;
 
 function drawMinimap() {
+    if (window.AargonPixiMinimap && window.AargonPixiMinimap.ready && window.AargonPixiMinimap.render) {
+        window.AargonPixiMinimap.render();
+        return;
+    }
+
+    if (!mCtx && minimapCanvas) mCtx = minimapCanvas.getContext('2d');
     if (!mCtx) return;
 
     // El número de jugadores ahora se actualiza automáticamente vía red (type: 'player_count')
@@ -1104,33 +1505,134 @@ window.addEventListener('resize', resize);
 resize();
 
 
-// --- 🛡️ PROFILE CLICK BLOCKER (toggle) ---
-window.profileBlockEnabled = true; // ON por defecto (coincide con la clase 'active' del botón)
+// --- 🛡️ PROFILE CLICK BLOCKER (toggle, persisted locally) ---
+const PROFILE_BLOCK_STORAGE_KEY = 'aargon_profile_block_enabled';
+
+function readProfileBlockPreference() {
+    try {
+        const saved = localStorage.getItem(PROFILE_BLOCK_STORAGE_KEY);
+        if (saved === null) return true;
+        return saved !== '0';
+    } catch (e) {
+        return true;
+    }
+}
+
+window.profileBlockEnabled = isTouchDevice ? false : readProfileBlockPreference();
+
 (function initProfileBlocker() {
     const btn = document.getElementById('btn-toggle-profile-block');
     if (!btn) return;
     const dot = document.getElementById('profile-block-dot');
+
     function syncProfileBlockerUI() {
         const on = window.profileBlockEnabled;
+        const icon = document.getElementById('profile-block-img');
+        if (isTouchDevice) btn.style.display = 'none';
         btn.classList.toggle('active', on);
         btn.classList.toggle('inactive', !on);
+        if (icon) {
+            icon.src = on
+                ? 'items/icons/no_click_profile.png'
+                : 'items/icons/click_profile.png';
+        }
         if (dot) { dot.style.background = on ? '#ff4757' : '#7f8c8d'; dot.style.boxShadow = on ? '0 0 6px #ff4757' : 'none'; }
         btn.title = on
             ? 'Profile Blocker: ON (los clics no abren perfiles mientras llevas un item)'
             : 'Profile Blocker: OFF (los clics abren perfiles)';
     }
+
+    function persistProfileBlocker() {
+        try {
+            localStorage.setItem(PROFILE_BLOCK_STORAGE_KEY, window.profileBlockEnabled ? '1' : '0');
+        } catch (e) { }
+    }
+
     window.syncProfileBlockerUI = syncProfileBlockerUI;
+    window.setProfileBlockEnabled = function (enabled, persist = true) {
+        // Joysticks/touch play never needs the profile blocker.
+        window.profileBlockEnabled = isTouchDevice ? false : !!enabled;
+        if (persist && !isTouchDevice) persistProfileBlocker();
+        syncProfileBlockerUI();
+    };
+
     syncProfileBlockerUI();
+
     btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (isTouchDevice) return;
         window.profileBlockEnabled = !window.profileBlockEnabled;
+        persistProfileBlocker();
         syncProfileBlockerUI();
         if (typeof playUISound === 'function') playUISound('click');
     });
+
+    // Keep tabs/windows in sync when the value changes elsewhere.
+    window.addEventListener('storage', (e) => {
+        if (e.key !== PROFILE_BLOCK_STORAGE_KEY) return;
+        if (isTouchDevice) return;
+        window.profileBlockEnabled = e.newValue !== '0';
+        syncProfileBlockerUI();
+    });
 })();
 
-// --- ENLAZAR EVENTOS TÁCTILES ---
+// Center chat/menu/map icons using the visible alpha bounds of each PNG.
+// Some replacement icons have transparent padding, so flexbox alone leaves
+// the artwork visually off-centre.
+(function centerHudToggleIcons() {
+    function centerIcon(img) {
+        const apply = () => {
+            try {
+                const nw = img.naturalWidth || img.width;
+                const nh = img.naturalHeight || img.height;
+                if (!nw || !nh) return;
+
+                const probe = document.createElement('canvas');
+                probe.width = nw;
+                probe.height = nh;
+                const ctx = probe.getContext('2d');
+                ctx.clearRect(0, 0, nw, nh);
+                ctx.drawImage(img, 0, 0);
+
+                const data = ctx.getImageData(0, 0, nw, nh).data;
+                let minX = nw, minY = nh, maxX = -1, maxY = -1;
+                for (let y = 0; y < nh; y++) {
+                    for (let x = 0; x < nw; x++) {
+                        if (data[(y * nw + x) * 4 + 3] > 8) {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                if (maxX < minX || maxY < minY) return;
+
+                const rect = img.getBoundingClientRect();
+                if (!rect.width || !rect.height) return;
+
+                const scale = Math.min(rect.width / nw, rect.height / nh);
+                const drawnW = nw * scale;
+                const drawnH = nh * scale;
+                const offsetX = (rect.width - drawnW) / 2;
+                const offsetY = (rect.height - drawnH) / 2;
+
+                const contentCx = ((minX + maxX + 1) / 2) * scale + offsetX;
+                const contentCy = ((minY + maxY + 1) / 2) * scale + offsetY;
+
+                const dx = rect.width / 2 - contentCx;
+                const dy = rect.height / 2 - contentCy;
+                img.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+            } catch (e) { }
+        };
+
+        if (img.complete && (img.naturalWidth || img.width)) apply();
+        else img.addEventListener('load', apply, { once: true });
+    }
+
+    document.querySelectorAll('#chat-toggle img, #menu-toggle img, #map-toggle img').forEach(centerIcon);
+})();
 canvas.addEventListener('touchstart', (e) => {
     if (e.touches.length > 1) return;
 
@@ -1166,9 +1668,9 @@ canvas.addEventListener('touchstart', (e) => {
         }
     }
 
-    // Detectar si tocamos un jugador (respetando el Profile Blocker si llevas un item)
+    // Detectar si tocamos un jugador (en touch, el Profile Blocker no aplica)
     const holdingItem = player && player.equippedWeapon && player.equippedWeapon !== 'none';
-    if (!(window.profileBlockEnabled && holdingItem)) {
+    if (!(window.profileBlockEnabled && holdingItem && !isTouchDevice)) {
         const HIT_RADIUS = 20;
         if (Math.abs(clickX - player.worldX) < HIT_RADIUS && Math.abs(clickY - player.worldY) < HIT_RADIUS) {
             openProfile('self', player.username); return;
@@ -1185,7 +1687,7 @@ canvas.addEventListener('touchstart', (e) => {
 canvas.addEventListener('click', (e) => {
     if (typeof editMode !== 'undefined' && editMode) return;
     const holdingItem = player && player.equippedWeapon && player.equippedWeapon !== 'none';
-    if (window.profileBlockEnabled && holdingItem) return;
+    if (!isTouchDevice && window.profileBlockEnabled && holdingItem) return;
 
     const clickX = (e.clientX - (window.innerWidth / 2)) / zoomLevel + player.worldX;
     const clickY = (e.clientY - (window.innerHeight / 2)) / zoomLevel + player.worldY;

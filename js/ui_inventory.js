@@ -98,6 +98,10 @@ if (closeEquipModal) {
 if (closeInventory) {
     closeInventory.addEventListener('click', () => {
         if (inventoryModal) inventoryModal.style.display = 'none';
+        // the inspector is part of the inventory flow: close it too
+        const detailModal = document.getElementById('item-detail-modal');
+        if (detailModal) detailModal.style.display = 'none';
+        detailReturnToInventory = false;
         if (typeof restoreTrayAfterModal === 'function') restoreTrayAfterModal();
     });
 }
@@ -167,28 +171,25 @@ function getWeaponIcon(itemId) {
     const isMount = (!isWeapon && catItem && catItem.category === 'mount');
     const img = getItemSprite(itemId, isWeapon);
 
-    const tCanvas = document.createElement('canvas');
+    const usePixiIcon = !!window.AargonPixiIcons;
+    const tCanvas = document.createElement(usePixiIcon ? 'img' : 'canvas');
     tCanvas.width = 64;
     tCanvas.height = 64;
     tCanvas.style.width = "100%";
     tCanvas.style.height = "100%";
     tCanvas.style.objectFit = "contain";
     tCanvas.style.imageRendering = "pixelated";
-    const tCtx = tCanvas.getContext('2d');
+    const tCtx = usePixiIcon ? null : tCanvas.getContext('2d');
 
     const drawIcon = () => {
         const sprite = getItemSprite(itemId, isWeapon);
         if (!sprite || !sprite.complete || sprite.naturalWidth === 0) return false;
 
-        tCtx.clearRect(0, 0, 64, 64);
-        tCtx.imageSmoothingEnabled = false;
-        
-        if (isMount || (sprite.naturalWidth === 384 && sprite.naturalHeight === 384)) {
-            tCtx.drawImage(sprite, 0, 0, 96, 96, 0, 0, 64, 64);
-            return true;
-        }
+        let spec = null;
 
-        if (isWeapon) {
+        if (isMount || (sprite.naturalWidth === 384 && sprite.naturalHeight === 384)) {
+            spec = { img: sprite, sx: 0, sy: 0, sw: 96, sh: 96, targetW: 64, targetH: 64, x: 0, y: 0, w: 64, h: 64 };
+        } else if (isWeapon) {
             const frameW = 48;
             const frameH = 64;
             let srcY = 0;
@@ -201,14 +202,23 @@ function getWeaponIcon(itemId) {
                 destY = -2;
             }
 
-            tCtx.drawImage(sprite, 0, srcY, frameW, frameH, destX, destY, frameW, frameH);
+            spec = { img: sprite, sx: 0, sy: srcY, sw: frameW, sh: frameH, targetW: 64, targetH: 64, x: destX, y: destY, w: frameW, h: frameH };
         } else if (catItem) {
             const sx = catItem.drawConfig?.sx ?? catItem.sx ?? 0;
             const sy = catItem.drawConfig?.sy ?? catItem.sy ?? 0;
-            tCtx.drawImage(sprite, sx, sy, 16, 16, 16, 16, 32, 32);
+            spec = { img: sprite, sx: sx, sy: sy, sw: 16, sh: 16, targetW: 64, targetH: 64, x: 16, y: 16, w: 32, h: 32 };
         } else {
-            tCtx.drawImage(sprite, 0, 0, sprite.naturalWidth, sprite.naturalHeight, 16, 16, 32, 32);
+            spec = { img: sprite, sx: 0, sy: 0, sw: sprite.naturalWidth, sh: sprite.naturalHeight, targetW: 64, targetH: 64, x: 16, y: 16, w: 32, h: 32 };
         }
+
+        if (usePixiIcon) {
+            window.AargonPixiIcons.setImg(tCanvas, spec, true);
+            return true;
+        }
+
+        tCtx.clearRect(0, 0, 64, 64);
+        tCtx.imageSmoothingEnabled = false;
+        tCtx.drawImage(sprite, spec.sx, spec.sy, spec.sw, spec.sh, spec.x, spec.y, spec.w, spec.h);
         return true;
     };
 
@@ -253,6 +263,83 @@ function isCosmeticItem(itemId) {
 
 let activeInventoryTab = 'general';
 window.activeInventoryTab = activeInventoryTab;
+let activeInventoryCategory = 'all';
+
+// --- Categoría de un item (catálogo Mongo o arma) ---
+function itemCategoryFor(itemId) {
+    const c = getCatalogData(itemId);
+    if (c && c.category) return String(c.category).toLowerCase();
+    if (typeof getWeaponData === 'function' && getWeaponData(itemId)) return 'weapon';
+    return 'unknown';
+}
+
+// --- Riel de categorías: iconos recortados de items, sin texto ---
+function renderInvCategories(items) {
+    const list = document.getElementById('inv-cat-list');
+    if (!list) return;
+
+    const seen = new Map();
+    items.forEach(it => {
+        const cat = itemCategoryFor(it.id);
+        if (!cat || cat === 'unknown') return;
+        if (cat === 'body' || cat === 'head' || cat === 'hat') return;
+        if (!seen.has(cat)) seen.set(cat, it.id);
+    });
+
+    if (activeInventoryCategory !== 'all' && !seen.has(activeInventoryCategory)) {
+        activeInventoryCategory = 'all';
+    }
+
+    list.innerHTML = '';
+
+    const makeBtn = (cat, label) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'inv-cat-btn' + (activeInventoryCategory === cat ? ' active' : '');
+        btn.dataset.cat = cat;
+        btn.title = label || cat;
+        return btn;
+    };
+
+    // "All" first, as plain text
+    const allBtn = makeBtn('all', 'All');
+    allBtn.textContent = 'All';
+    allBtn.classList.add('is-text');
+    allBtn.onclick = () => selectInvCategory('all');
+    list.appendChild(allBtn);
+
+    // categories in the same order as the Mongo categories table
+    const present = [...seen.keys()];
+    const dbOrder = (window.CATEGORIES && typeof window.CATEGORIES === 'object') ? Object.keys(window.CATEGORIES) : [];
+    present.sort((a, b) => {
+        const ia = dbOrder.indexOf(a);
+        const ib = dbOrder.indexOf(b);
+        if (ia === -1 && ib === -1) return a.localeCompare(b);
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+    });
+
+    present.forEach(cat => {
+        const dbCat = window.CATEGORIES && window.CATEGORIES[cat];
+        const btn = makeBtn(cat, dbCat && dbCat.displayName);
+        const icon = getWeaponIcon(seen.get(cat));
+        if (icon) btn.appendChild(icon);
+        btn.onclick = () => selectInvCategory(cat);
+        list.appendChild(btn);
+    });
+}
+
+function selectInvCategory(cat) {
+    activeInventoryCategory = cat;
+    const list = document.getElementById('inv-cat-list');
+    if (list) {
+        list.querySelectorAll('.inv-cat-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.cat === cat);
+        });
+    }
+    renderInventory();
+}
 
 // --- Pestañas del inventario (General / Companions) ---
 function initInventoryTabs() {
@@ -262,17 +349,27 @@ function initInventoryTabs() {
         btn.addEventListener('click', () => {
             activeInventoryTab = btn.getAttribute('data-tab') || 'general';
             window.activeInventoryTab = activeInventoryTab;
+            activeInventoryCategory = 'all';
             tabs.forEach(b => {
                 const on = (b === btn);
                 b.classList.toggle('active', on);
-                b.style.background = on ? 'rgba(255,255,255,0.12)' : 'transparent';
-                b.style.color = on ? 'white' : '#aaa';
             });
             renderInventory();
         });
     });
 }
 initInventoryTabs();
+
+// up / down scroll buttons for the category rail
+const invCatListEl = document.getElementById('inv-cat-list');
+const invCatUpEl = document.getElementById('inv-cat-up');
+const invCatDownEl = document.getElementById('inv-cat-down');
+if (invCatUpEl && invCatListEl) {
+    invCatUpEl.addEventListener('click', () => invCatListEl.scrollBy({ top: -156, behavior: 'smooth' }));
+}
+if (invCatDownEl && invCatListEl) {
+    invCatDownEl.addEventListener('click', () => invCatListEl.scrollBy({ top: 156, behavior: 'smooth' }));
+}
 
 function renderInventory() {
     if (!inventoryGrid) return;
@@ -282,26 +379,22 @@ function renderInventory() {
     const noneSlot = document.createElement('div');
     noneSlot.style.width = "100%";
     noneSlot.style.aspectRatio = "1/1";
-    noneSlot.style.background = "rgba(255, 107, 107, 0.12)";
-    noneSlot.style.border = "1.5px dashed rgba(255, 107, 107, 0.4)";
+    noneSlot.style.background = "transparent";
+    noneSlot.style.border = "none";
     noneSlot.style.borderRadius = "10px";
     noneSlot.style.display = "flex";
     noneSlot.style.flexDirection = "column";
     noneSlot.style.justifyContent = "center";
     noneSlot.style.alignItems = "center";
     noneSlot.style.cursor = "pointer";
-    noneSlot.style.transition = "all 0.2s ease";
+    noneSlot.style.transition = "transform 0.2s ease";
     noneSlot.title = "Vaciar manos / Desequipar";
-    noneSlot.innerHTML = "<span style='font-size: 16px; margin-bottom: 2px;'>🚫</span><span style='font-size: 9px; font-weight: 900; letter-spacing: 0.5px; color: #ff6b6b;'>EMPTY</span>";
+    noneSlot.innerHTML = "<span style='font-size: 16px; margin-bottom: 2px;'></span><span style='font-size: 9px; font-weight: 900; letter-spacing: 0.5px; color: #fff;'>EMPTY</span>";
 
     noneSlot.onmouseenter = () => {
-        noneSlot.style.background = "rgba(255, 107, 107, 0.25)";
-        noneSlot.style.borderColor = "rgba(255, 107, 107, 0.8)";
         noneSlot.style.transform = "scale(1.04)";
     };
     noneSlot.onmouseleave = () => {
-        noneSlot.style.background = "rgba(255, 107, 107, 0.12)";
-        noneSlot.style.borderColor = "rgba(255, 107, 107, 0.4)";
         noneSlot.style.transform = "scale(1)";
     };
 
@@ -330,7 +423,6 @@ function renderInventory() {
             ws.send(MessagePack.encode({ type: 'update_hotbar', slotIndex: equippingSlotIndex, weaponId: "none" }));
         }
     };
-    if (activeInventoryTab !== 'companions') inventoryGrid.appendChild(noneSlot);
 
     // --- 2. FILTRAR ITEMS REALES (EXCLUYENDO ROPA, CABEZAS, SOMBREROS) ---
     const rawList = player.inventory || [];
@@ -368,9 +460,20 @@ function renderInventory() {
         validItems.push({ id: itemId, qty: qty, raw: rawItem });
     });
 
-    // --- 3. GENERACIÓN DINÁMICA DE CARDS (MÍNIMO 11 SLOTS DEFAULT PARA 12 CASILLAS 3x4) ---
-    const minSlots = 11;
-    const totalSlotsToRender = Math.max(minSlots, validItems.length);
+    // --- 2b. RIEL DE CATEGORÍAS + FILTRO ---
+    renderInvCategories(validItems);
+    const filteredItems = (activeInventoryCategory === 'all')
+        ? validItems
+        : validItems.filter(it => itemCategoryFor(it.id) === activeInventoryCategory);
+
+    // EMPTY (clear hands) stays in the unfiltered "All" view
+    if (activeInventoryTab !== 'companions' && activeInventoryCategory === 'all') {
+        inventoryGrid.appendChild(noneSlot);
+    }
+
+    // --- 3. GENERACIÓN DINÁMICA DE CARDS (5x5: EMPTY + 24 slots) ---
+    const minSlots = 24;
+    const totalSlotsToRender = Math.max(minSlots, filteredItems.length);
 
     for (let i = 0; i < totalSlotsToRender; i++) {
         const slot = document.createElement('div');
@@ -384,52 +487,47 @@ function renderInventory() {
         slot.style.transition = "all 0.2s ease";
         slot.style.boxSizing = "border-box";
 
-        const itemData = validItems[i];
+        const itemData = filteredItems[i];
 
         if (itemData) {
             const itemId = itemData.id;
             const qty = itemData.qty;
             slot.dataset.itemId = itemId; // para que el tutorial del guide lo localice
 
-            slot.style.background = "rgba(255, 255, 255, 0.05)";
-            slot.style.border = "1px solid rgba(255, 255, 255, 0.15)";
+            slot.style.background = "transparent";
+            slot.style.border = "none";
             slot.style.cursor = "pointer";
 
             // Hover effect
             slot.onmouseenter = () => {
-                slot.style.background = "rgba(255, 255, 255, 0.12)";
-                slot.style.borderColor = "rgba(46, 204, 113, 0.7)";
                 slot.style.transform = "scale(1.04)";
-                slot.style.boxShadow = "0 4px 12px rgba(0, 0, 0, 0.4)";
             };
             slot.onmouseleave = () => {
-                slot.style.background = "rgba(255, 255, 255, 0.05)";
-                slot.style.borderColor = "rgba(255, 255, 255, 0.15)";
                 slot.style.transform = "scale(1)";
-                slot.style.boxShadow = "none";
             };
 
             // Ícono pixel-art unificado (idéntico y perfectamente alineado como en el hotbar y ranuras)
             const iconElement = getWeaponIcon(itemId);
             if (iconElement) {
-                iconElement.style.transform = "scale(1.2)";
+                iconElement.style.transform = "scale(1.15)";
                 slot.appendChild(iconElement);
             }
 
-            // Indicador de Hotbar (H1, H2, H3) si está equipado en una ranura
-            const equippedInSlot = player.hotbar ? player.hotbar.indexOf(itemId) : -1;
-            if (equippedInSlot !== -1) {
+            // Indicador de la ranura que se está equipando (solo esa)
+            const isInSelectedSlot = !!(player.hotbar && player.hotbar[equippingSlotIndex] === itemId);
+            if (isInSelectedSlot) {
                 const equipBadge = document.createElement('div');
                 equipBadge.style.position = 'absolute';
                 equipBadge.style.top = '3px';
                 equipBadge.style.left = '3px';
-                equipBadge.style.background = '#2ecc71';
-                equipBadge.style.color = '#000';
-                equipBadge.style.fontSize = '9px';
-                equipBadge.style.fontWeight = '900';
-                equipBadge.style.padding = '1px 4px';
-                equipBadge.style.borderRadius = '4px';
-                equipBadge.innerText = `H${equippedInSlot + 1}`;
+                equipBadge.style.background = 'rgba(0, 0, 0, 0.85)';
+                equipBadge.style.color = '#fff';
+                equipBadge.style.fontSize = '10px';
+                equipBadge.style.fontWeight = 'bold';
+                equipBadge.style.padding = '2px 5px';
+                equipBadge.style.borderRadius = '5px';
+                equipBadge.style.border = 'none';
+                equipBadge.innerText = `E${equippingSlotIndex + 1}`;
                 slot.appendChild(equipBadge);
             }
 
@@ -445,7 +543,7 @@ function renderInventory() {
                 badge.style.padding = '2px 5px';
                 badge.style.borderRadius = '5px';
                 badge.style.fontWeight = 'bold';
-                badge.style.border = '1px solid rgba(255, 255, 255, 0.15)';
+                badge.style.border = 'none';
                 badge.innerText = `x${qty}`;
                 slot.appendChild(badge);
             }
@@ -462,8 +560,8 @@ function renderInventory() {
 
         } else {
             // Slot vacío (placeholder de cuadrícula)
-            slot.style.background = "rgba(0, 0, 0, 0.2)";
-            slot.style.border = "1px dashed rgba(255, 255, 255, 0.08)";
+            slot.style.background = "transparent";
+            slot.style.border = "none";
             slot.style.cursor = "default";
         }
 
@@ -474,6 +572,75 @@ function renderInventory() {
 // =========================================================
 // 🔍 SISTEMA DE INSPECCIÓN DE OBJETOS
 // =========================================================
+
+// On desktop the inspector docks to the right of the inventory; on phones it
+// replaces it (inventory hidden, restored when the inspector closes).
+const DETAIL_SIDE_BREAKPOINT = 1250;
+let detailReturnToInventory = false;
+
+function isPhoneDetailLayout() {
+    return window.innerWidth <= DETAIL_SIDE_BREAKPOINT;
+}
+
+function layoutItemDetail() {
+    const modal = document.getElementById('item-detail-modal');
+    const card = document.getElementById('item-detail-card');
+    const invModal = document.getElementById('inventory-modal');
+    const invCard = document.getElementById('inventory-card');
+    if (!modal || !card) return;
+
+    const invVisible = !!(invModal && invModal.style.display === 'flex');
+
+    if (!isPhoneDetailLayout() && invVisible && invCard) {
+        const ir = invCard.getBoundingClientRect();
+        const gap = 12;
+        // invisible, click-through overlay: the inventory stays usable
+        modal.style.background = 'transparent';
+        modal.style.backdropFilter = 'none';
+        modal.style.webkitBackdropFilter = 'none';
+        modal.style.pointerEvents = 'none';
+        modal.style.justifyContent = 'flex-start';
+        modal.style.alignItems = 'flex-start';
+        // dock the card to the right of the inventory, aligned with its roof
+        card.style.position = 'fixed';
+        card.style.top = Math.round(ir.top) + 'px';
+        card.style.left = Math.round(Math.min(ir.right + gap, window.innerWidth - 362)) + 'px';
+        card.style.margin = '0';
+        card.style.maxHeight = Math.max(220, Math.round(Math.min(ir.height, window.innerHeight - ir.top - 12))) + 'px';
+        card.style.overflowY = 'auto';
+        card.style.pointerEvents = 'auto';
+    } else {
+        // centred overlay (phones, or no inventory behind it) — no dim/blur
+        modal.style.background = 'transparent';
+        modal.style.backdropFilter = 'none';
+        modal.style.webkitBackdropFilter = 'none';
+        modal.style.pointerEvents = 'auto';
+        modal.style.justifyContent = 'center';
+        modal.style.alignItems = 'center';
+        card.style.position = '';
+        card.style.top = '';
+        card.style.left = '';
+        card.style.margin = '';
+        card.style.maxHeight = '';
+        card.style.overflowY = '';
+        card.style.pointerEvents = '';
+    }
+}
+
+function closeItemDetail(restoreInventory) {
+    const modal = document.getElementById('item-detail-modal');
+    if (modal) modal.style.display = 'none';
+    const inv = document.getElementById('inventory-modal');
+    if (restoreInventory !== false && detailReturnToInventory && inv) {
+        inv.style.display = 'flex';
+    }
+    detailReturnToInventory = false;
+}
+
+window.addEventListener('resize', () => {
+    const modal = document.getElementById('item-detail-modal');
+    if (modal && modal.style.display === 'flex') layoutItemDetail();
+});
 
 function openItemInspector(itemId, quantity) {
     currentInspectingItemId = itemId;
@@ -486,17 +653,20 @@ function openItemInspector(itemId, quantity) {
     const canvas = document.getElementById('item-detail-canvas');
     if (!modal || !title || !statsBox || !btnEquip || !canvas) return;
 
-    const ctx = canvas.getContext('2d');
+    const usePixiIcon = !!window.AargonPixiIcons;
+    const ctx = usePixiIcon ? null : canvas.getContext('2d');
 
     // 🛑 LIMPIEZA INICIAL DE SEGURIDAD
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (usePixiIcon) {
+        window.AargonPixiIcons.setVisible(canvas, false);
+    } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
     title.innerText = (typeof t === 'function') ? t('inv.loading') : "Cargando...";
     statsBox.innerHTML = "";
     btnEquip.style.display = 'none';
     btnEquip.disabled = false;
-    btnEquip.style.background = "#27ae60";
-
-    if (qtyTxt) qtyTxt.innerText = `x${quantity}`;
+        if (qtyTxt) qtyTxt.innerText = `x${quantity}`;
 
     const isWeapon = getWeaponData(itemId);
     const catalogItem = getCatalogData(itemId);
@@ -508,18 +678,12 @@ function openItemInspector(itemId, quantity) {
 
         let typeIcon = w.type === 'ranged' ? 'Ranged' : (w.category === 'mount' ? 'Montura' : 'Melee');
 
-        // Inyectamos las píldoras (Badges) con flexbox para que se acomoden solas
+        // Plain text stats (no pills / boxes)
         statsBox.innerHTML = `
-            <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
-                <div style="background: rgba(0,0,0,0.5); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); color: #aaa; font-size: 12px;">
-                    <b>${typeIcon}</b>
-                </div>
-                <div style="background: rgba(231, 76, 60, 0.15); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(231, 76, 60, 0.3); color: #e74c3c; font-size: 12px;">
-                    <b>${w.damage || 0} DMG</b>
-                </div>
-                <div style="background: rgba(241, 196, 15, 0.15); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(241, 196, 15, 0.3); color: #f39c12; font-size: 12px;">
-                    <b>${w.speed || w.fireRate || 1} SPD</b>
-                </div>
+            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; font-size: 11px;">
+                <span style="color: #aaa;"><b>${typeIcon}</b></span>
+                <span style="color: #e74c3c;"><b>${w.damage || 0} DMG</b></span>
+                <span style="color: #f39c12;"><b>${w.speed || w.fireRate || 1} SPD</b></span>
             </div>
         `;
 
@@ -533,13 +697,9 @@ function openItemInspector(itemId, quantity) {
             btnQuickSwap.style.display = 'block';
             if (player.quickSwaps && player.quickSwaps.includes(itemId)) {
                 btnQuickSwap.innerText = (typeof t === 'function') ? t('inv.inHotkey') : "En Hotkey";
-                btnQuickSwap.style.background = "#7f8c8d";
-                btnQuickSwap.style.boxShadow = "0 4px 0 #34495e";
-            } else {
+                                            } else {
                 btnQuickSwap.innerText = (typeof t === 'function') ? t('inv.addHotkey') : "Add to Hotkey";
-                btnQuickSwap.style.background = "#9b59b6";
-                btnQuickSwap.style.boxShadow = "0 4px 0 #8e44ad";
-            }
+                                            }
         }
 
         const wsImg = getItemSprite(itemId, isWeapon);
@@ -565,6 +725,23 @@ function openItemInspector(itemId, quantity) {
                 srcY = frameH;
                 destX = 15;
                 destY = -2;
+            }
+
+            if (usePixiIcon) {
+                window.AargonPixiIcons.set(canvas, {
+                    img: sprite,
+                    sx: 0,
+                    sy: srcY,
+                    sw: frameW,
+                    sh: frameH,
+                    targetW: canvas.width,
+                    targetH: canvas.height,
+                    x: destX,
+                    y: destY,
+                    w: frameW,
+                    h: frameH
+                }, true);
+                return;
             }
 
             ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -610,13 +787,9 @@ function openItemInspector(itemId, quantity) {
         }
 
         statsBox.innerHTML = `
-            <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-                <div style="background: rgba(0,0,0,0.5); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); color: #f39c12; font-size: 12px; text-transform: uppercase;">
-                    <b>${item.category || 'Item'}</b>
-                </div>
-                <div style="background: rgba(46, 204, 113, 0.15); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(46, 204, 113, 0.3); color: #2ecc71; font-size: 12px;">
-                    Value: <b>${itemValue} 🪙</b>
-                </div>
+            <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; font-size: 11px;">
+                <span style="color: #f39c12; text-transform: uppercase;"><b>${item.category || 'Item'}</b></span>
+                <span style="color: #2ecc71;">Value: <b>${itemValue} 🪙</b></span>
             </div>
             <div style="color:#95a5a6; font-size: 11px; font-style: italic; line-height: 1.3;">"${loreText}"</div>
         `;
@@ -642,6 +815,23 @@ function openItemInspector(itemId, quantity) {
                   drawSy = 0;
               }
 
+              if (usePixiIcon) {
+                  window.AargonPixiIcons.set(canvas, {
+                      img: sprite,
+                      sx: drawSx,
+                      sy: drawSy,
+                      sw: frameSize,
+                      sh: frameSize,
+                      targetW: canvas.width,
+                      targetH: canvas.height,
+                      x: 0,
+                      y: 0,
+                      w: 64,
+                      h: 64
+                  }, true);
+                  return;
+              }
+
               ctx.clearRect(0, 0, canvas.width, canvas.height);
               ctx.imageSmoothingEnabled = false;
               ctx.drawImage(sprite, drawSx, drawSy, frameSize, frameSize, 0, 0, 64, 64);
@@ -661,15 +851,21 @@ function openItemInspector(itemId, quantity) {
         statsBox.innerHTML = `<div style="color:orange;">ID: ${itemId}<br>${(typeof t === 'function') ? t('inv.notFound') : 'No se encontró en la base de datos local.'}</div>`;
     }
 
+    // Phones: the inspector replaces the inventory; desktops keep both.
+    const invModalForDetail = document.getElementById('inventory-modal');
+    if (invModalForDetail) {
+        detailReturnToInventory = invModalForDetail.style.display === 'flex';
+        if (isPhoneDetailLayout()) invModalForDetail.style.display = 'none';
+    }
     modal.style.display = 'flex';
+    layoutItemDetail();
 }
 
 // Eventos de los Botones del Inspector
 const btnCloseItemDetail = document.getElementById('btn-close-item-detail');
 if (btnCloseItemDetail) {
     btnCloseItemDetail.onclick = () => {
-        const modal = document.getElementById('item-detail-modal');
-        if (modal) modal.style.display = 'none';
+        closeItemDetail(true);
     };
 }
 

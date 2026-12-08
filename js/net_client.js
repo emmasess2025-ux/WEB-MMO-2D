@@ -12,15 +12,188 @@ var loginBtn = window.loginBtn = window.loginBtn || document.getElementById('log
 var registerBtn = window.registerBtn = window.registerBtn || document.getElementById('register-btn');
 
 // --- CONEXIÓN INTELIGENTE (LOCAL vs PRODUCCIÓN) ---
-// Si estás en tu PC (localhost), usa tu servidor local. 
-// Si estás en GitHub Pages o LirosMusic, usa el servidor de la nube (Render).
-const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+// Flag principal: localhost/127.0.0.1 usa el servidor local; el resto usa Render.
+// Para forzar local en LAN/móvil:  ?local=1
+// Para apuntar a un servidor explícito: ?ws=ws://192.168.1.5:8080
+// Para cambiar el default en código, usa USE_LOCAL_SERVER.
+const USE_LOCAL_SERVER = false;
+const hostName = window.location.hostname;
+const isLocal = hostName === 'localhost' ||
+    hostName === '127.0.0.1' ||
+    /^10\./.test(hostName) ||
+    /^192\.168\./.test(hostName) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(hostName) ||
+    (hostName.indexOf('.') === -1 && hostName !== ''); // e.g. http://liros-pc:8794
+const netParams = new URLSearchParams(window.location.search);
+const forceLocalServer = netParams.get('local') === '1';
+const wsOverride = (netParams.get('ws') || '').trim();
 
-// RECUERDA: Cambia la URL de Render por la de tu servidor real cuando lo subas
-const wsUrl = isLocal ? 'ws://localhost:8080' : 'wss://my-chat-server-ihxw.onrender.com';
+const localWsUrl = window.location.hostname
+    ? `ws://${window.location.hostname}:8080`
+    : 'ws://localhost:8080';
+const renderWsUrl = 'wss://my-chat-server-ihxw.onrender.com';
+const useLocalServer = USE_LOCAL_SERVER || forceLocalServer || isLocal;
+const wsUrl = wsOverride || (useLocalServer ? localWsUrl : renderWsUrl);
+
+window.AargonServer = {
+    local: useLocalServer,
+    url: wsUrl,
+    renderUrl: renderWsUrl
+};
+
+try { console.info('[AargonServer]', useLocalServer ? 'local' : 'render', wsUrl); } catch (e) { }
 
 var ws = window.ws = new WebSocket(wsUrl);
 ws.binaryType = "arraybuffer"; // ⚡ THIS IS CRITICAL FOR MESSAGEPACK
+
+// --- BOOT DIAGNOSTICS (visible on phones without a console) ---
+var initReceived = false;
+var bootDiagEl = null;
+
+function getBootDiagEl() {
+    if (bootDiagEl && bootDiagEl.parentNode) return bootDiagEl;
+    var host = document.getElementById('loading-content') || document.getElementById('loading-screen');
+    if (!host) return null;
+    bootDiagEl = document.createElement('div');
+    bootDiagEl.id = 'loading-diag';
+    bootDiagEl.style.cssText = 'display:none;margin:18px auto 0;max-width:min(90vw,540px);padding:10px 12px;border-radius:10px;background:rgba(0,0,0,0.72);border:1px solid rgba(209,56,59,0.65);color:#ffd7d7;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;white-space:pre-wrap;word-break:break-word;pointer-events:auto;';
+
+    var textEl = document.createElement('div');
+    textEl.className = 'boot-diag-text';
+    bootDiagEl.appendChild(textEl);
+
+    var actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;';
+
+    var retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.textContent = 'Reintentar';
+    retryBtn.style.cssText = 'padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:#d1383b;color:#fff;font:600 12px sans-serif;cursor:pointer;';
+    retryBtn.onclick = function () { window.location.reload(); };
+    actions.appendChild(retryBtn);
+
+    if (useLocalServer) {
+        var publicBtn = document.createElement('button');
+        publicBtn.type = 'button';
+        publicBtn.textContent = 'Usar servidor público';
+        publicBtn.style.cssText = 'padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.1);color:#fff;font:600 12px sans-serif;cursor:pointer;';
+        publicBtn.onclick = function () {
+            var u = new URL(window.location.href);
+            u.searchParams.set('ws', renderWsUrl);
+            window.location.href = u.toString();
+        };
+        actions.appendChild(publicBtn);
+    }
+
+    bootDiagEl.appendChild(actions);
+    host.appendChild(bootDiagEl);
+    return bootDiagEl;
+}
+
+function showBootDiag(message, isError) {
+    var screen = document.getElementById('loading-screen');
+    if (!screen || screen.style.display === 'none') return;
+    var el = getBootDiagEl();
+    if (!el) return;
+    el.style.display = 'block';
+    el.style.borderColor = isError ? 'rgba(209,56,59,0.85)' : 'rgba(56,239,125,0.55)';
+    el.style.color = isError ? '#ffd7d7' : '#d8f5d0';
+    var textEl = el.querySelector('.boot-diag-text');
+    if (textEl) textEl.textContent = message;
+    if (isError) {
+        var loadingText = document.getElementById('loading-text');
+        if (loadingText) loadingText.innerText = 'ERROR AL INICIAR';
+    }
+}
+
+function hideBootDiag() {
+    if (bootDiagEl) bootDiagEl.style.display = 'none';
+}
+
+window.__aargonBootErrorHandler = function (item) {
+    var extra = item && item.source ? '\n' + item.source + ':' + item.line : '';
+    showBootDiag('Error: ' + (item && item.message ? item.message : 'desconocido') + extra, true);
+};
+
+window.AargonNetDiag = {
+    url: wsUrl,
+    local: useLocalServer,
+    get state() { return ws.readyState; },
+    get initReceived() { return initReceived; },
+    get errors() { return window.__aargonBootErrors || []; }
+};
+
+if (typeof MessagePack === 'undefined') {
+    showBootDiag('No se pudo cargar MessagePack.\nFalta js/vendor/msgpack.min.js o está bloqueado.', true);
+}
+
+if (window.__aargonBootErrors && window.__aargonBootErrors.length > 0) {
+    var bootError = window.__aargonBootErrors[window.__aargonBootErrors.length - 1];
+    showBootDiag(
+        'Error: ' + (bootError.message || 'desconocido') +
+        (bootError.source ? '\n' + bootError.source + ':' + bootError.line : ''),
+        true
+    );
+}
+
+if (window.location.protocol === 'https:' && wsUrl.indexOf('ws://') === 0) {
+    showBootDiag('La página es HTTPS y el WebSocket es ws://.\nEl navegador lo bloquea. Abre la versión http:// del juego.', true);
+}
+
+ws.addEventListener('error', function () {
+    showBootDiag('No se pudo conectar al servidor.\n' + wsUrl + '\nComprueba que el teléfono esté en la misma Wi-Fi y que el puerto 8080 sea accesible.', true);
+});
+
+ws.addEventListener('close', function () {
+    if (!initReceived) {
+        showBootDiag('La conexión se cerró antes de iniciar.\n' + wsUrl + '\nEstado: ' + ws.readyState, true);
+    }
+});
+
+setTimeout(function () {
+    if (initReceived) return;
+    var state = ws.readyState;
+    var reason = state === WebSocket.OPEN
+        ? 'Conectado, pero el servidor no envió init.'
+        : 'Sin conexión (estado ' + state + ').';
+    showBootDiag(reason + '\n' + wsUrl, true);
+}, 9000);
+
+function drawNotifHeadIcon() {
+    const notifCanvas = document.getElementById('notif-canvas');
+    if (!notifCanvas) return;
+    const hImg = window.headImg || (typeof headImg !== 'undefined' ? headImg : null);
+    if (!hImg || !hImg.complete) return;
+
+    const frameW = window.FRAME_WIDTH || (typeof FRAME_WIDTH !== 'undefined' ? FRAME_WIDTH : 48);
+    const headFrameH = hImg.height / 4;
+    const drawW = 32;
+    const drawH = 32 * (headFrameH / frameW);
+    const x = (notifCanvas.width - drawW) / 2;
+    const y = (notifCanvas.height - drawH) / 2;
+
+    if (window.AargonPixiIcons) {
+        window.AargonPixiIcons.set(notifCanvas, {
+            img: hImg,
+            sx: 0,
+            sy: 0,
+            sw: frameW,
+            sh: headFrameH,
+            targetW: notifCanvas.width,
+            targetH: notifCanvas.height,
+            x: x,
+            y: y,
+            w: drawW,
+            h: drawH
+        });
+        return;
+    }
+
+    const nCtx = notifCanvas.getContext('2d');
+    if (!nCtx) return;
+    nCtx.clearRect(0, 0, notifCanvas.width, notifCanvas.height);
+    nCtx.drawImage(hImg, 0, 0, frameW, headFrameH, x, y, drawW, drawH);
+}
 
 // --- WEBSOCKET CONNECTION STATE ---
 if (authMessage) {
@@ -358,28 +531,24 @@ ws.onmessage = (event) => {
 
         data.packages.forEach(pkg => {
             const card = document.createElement('div');
-            card.style.cssText = `background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 15px; padding: 20px; text-align: center; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; transition: 0.2s; box-shadow: 0 5px 15px rgba(0,0,0,0.3);`;
-            card.onmouseover = () => { card.style.transform = 'translateY(-5px)'; card.style.boxShadow = `0 10px 25px ${pkg.color}33, inset 0 0 15px ${pkg.color}33`; card.style.borderColor = pkg.color; };
-            card.onmouseout = () => { card.style.transform = 'translateY(0)'; card.style.boxShadow = '0 5px 15px rgba(0,0,0,0.3)'; card.style.borderColor = 'rgba(255,255,255,0.1)'; };
+            card.className = 'argem-card';
 
             if (pkg.badge) {
                 const badge = document.createElement('div');
+                badge.className = 'argem-badge';
                 badge.innerText = pkg.badge;
-                badge.style.cssText = `position: absolute; top: -10px; right: -10px; background: ${pkg.color}; color: white; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.5);`;
                 card.appendChild(badge);
             }
 
             card.innerHTML += `
-                        <div style="font-size: 48px; margin-bottom: 10px; filter: drop-shadow(0 0 10px ${pkg.color}88);"><img src="items/icons/argem.png" alt="Argem" style="height: 1.2em; vertical-align: text-bottom; filter: drop-shadow(0 0 5px rgba(241,196,15,0.5)); image-rendering: pixelated; image-rendering: crisp-edges;"></div>
-                        <h3 style="color: white; margin: 0 0 5px 0; font-size: 16px;">${pkg.title}</h3>
-                        <div style="color: #f1c40f; font-weight: bold; font-size: 24px; margin-bottom: 15px; text-shadow: 0 0 5px rgba(241,196,15,0.5);">${pkg.gemsAmount}</div>
+                        <div class="argem-icon"><img src="items/icons/argem.png" alt="Argem"></div>
+                        <h3 class="argem-title">${escapeHTML(pkg.title || '')}</h3>
+                        <div class="argem-amount">${pkg.gemsAmount}</div>
                     `;
 
             const btn = document.createElement('button');
+            btn.className = 'auth-btn argem-buy';
             btn.innerText = pkg.priceString + ' USD';
-            btn.style.cssText = `background: ${pkg.color}; border: none; color: white; padding: 10px 0; width: 100%; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; box-shadow: 0 4px 10px rgba(0,0,0,0.3);`;
-            btn.onmouseover = () => { btn.style.filter = 'brightness(1.2)'; };
-            btn.onmouseout = () => { btn.style.filter = 'brightness(1)'; };
 
             btn.onclick = () => {
                 if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
@@ -443,6 +612,9 @@ ws.onmessage = (event) => {
         // Efectos visuales de éxito
         shopModal.style.display = 'none';
         isShopOpen = false;
+        if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeShop) {
+            window.AargonPixiPreviews.disposeShop();
+        }
 
         spawnDamageText(player.worldX, player.worldY, "¡COMPRADO!", true); // Texto verde flotante
 
@@ -453,7 +625,7 @@ ws.onmessage = (event) => {
         // Resetear el botón
         const rawData = weaponsDB[currentShopItemId] || window.MASTER_CATALOG[currentShopItemId];
         buyItemBtn.innerHTML = ` <img src="items/icons/aargon-green.png" class="pixel-icon" style="width: 18px; height: 18px;" alt=""> <span id="shop-item-price">${rawData.price}</span>`;
-        buyItemBtn.style.background = "#2ecc71";
+        buyItemBtn.style.background = 'none';
 
         // EFECTOS VISUALES DE CELEBRACIÓN A PANTALLA COMPLETA
         const celebOverlay = document.getElementById('purchase-celebration');
@@ -544,7 +716,7 @@ ws.onmessage = (event) => {
         // Resetear el botón y mostrar el error (ej: No tienes dinero)
         const rawData = weaponsDB[currentShopItemId] || window.MASTER_CATALOG[currentShopItemId];
         buyItemBtn.innerHTML = ` <img src="items/icons/aargon-green.png" class="pixel-icon" style="width: 18px; height: 18px;" alt=""> <span id="shop-item-price">${rawData.price}</span>`;
-        buyItemBtn.style.background = "#2ecc71";
+        buyItemBtn.style.background = 'none';
 
         // Usamos una alerta rápida (o puedes cambiarlo por tu sistema de notificaciones en el futuro)
         alert("❌ " + data.message);
@@ -555,16 +727,23 @@ ws.onmessage = (event) => {
         // Tutorial antiguo retirado (ahora lo cubre la guía de Boba). Ignorar.
     } else if (data.type === 'feedback_success') {
         // Restaurar botón
-        if (submitFeedbackBtn) {
-            submitFeedbackBtn.innerText = "Submit";
-            submitFeedbackBtn.disabled = false;
+        const _fbBtn = document.getElementById('submit-feedback-btn');
+        if (_fbBtn) {
+            _fbBtn.innerText = (typeof t === 'function') ? t('feedback.submit') : "Submit";
+            _fbBtn.disabled = false;
         }
-        if (feedbackModal) feedbackModal.style.display = 'none';
-        if (feedbackInput) feedbackInput.value = '';
+        const _fbModal = document.getElementById('feedback-modal');
+        if (_fbModal) _fbModal.style.display = 'none';
+        const _fbInput = document.getElementById('feedback-input');
+        if (_fbInput) _fbInput.value = '';
+        const _fbErr = document.getElementById('feedback-error');
+        if (_fbErr) _fbErr.textContent = '';
 
         // Mostrar el nuevo Modal de Éxito en lugar de alert()
-        if (feedbackSuccessMsg) feedbackSuccessMsg.innerText = data.message;
-        if (feedbackSuccessModal) feedbackSuccessModal.style.display = 'flex';
+        const _fbMsg = document.getElementById('feedback-success-msg');
+        if (_fbMsg && data.message) _fbMsg.innerText = data.message;
+        const _fbSuccessModal = document.getElementById('feedback-success-modal');
+        if (_fbSuccessModal) _fbSuccessModal.style.display = 'flex';
 
         spawnDamageText(player.worldX, player.worldY, "Feedback Sent!", true);
     }// --- RECIBIR LISTA DE TODOS MIS SQUADS ---
@@ -573,27 +752,27 @@ ws.onmessage = (event) => {
 
         data.squads.forEach(sq => {
             const row = document.createElement('div');
-            row.style.background = "rgba(255,255,255,0.05)";
-            row.style.border = sq.isLeader ? "1px solid #f1c40f" : "1px solid rgba(255,255,255,0.2)";
-            row.style.borderRadius = "10px"; row.style.padding = "15px"; row.style.cursor = "pointer";
-            row.style.display = "flex"; row.style.justifyContent = "space-between"; row.style.alignItems = "center";
+        // row styling matching the refined squad modal
+        const isLeader = !!sq.isLeader;
+        row.style.background = isLeader ? "rgba(241, 196, 15, 0.10)" : "rgba(0, 0, 0, 0.45)";
+        row.style.border = "0px solid transparent";
+        row.style.borderRadius = "3px"; row.style.padding = "12px"; row.style.cursor = "pointer";
+        row.style.display = "flex"; row.style.justifyContent = "space-between"; row.style.alignItems = "center";
 
-            // Si tiene logo lo dibujamos, si no, ponemos la bandera
-            const logoHtml = sq.logo
-                ? `<img src="${sq.logo}" style="width: 45px; height: 45px; border-radius: 10px; object-fit: cover; border: 1px solid rgba(255,255,255,0.3);">`
-                : `<div style="width: 45px; height: 45px; background: linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%); border-radius: 10px; display: flex; justify-content: center; align-items: center; font-size: 20px;">🏴‍☠️</div>`;
+        // Logo only when the leader actually set one (no generated placeholder)
+        const logoHtml = sq.logo
+            ? `<img src="${escapeHTML(sq.logo)}" alt="" style="width: 42px; height: 42px; border-radius: 3px; object-fit: cover; border: none;" onerror="this.remove()">`
+            : '';
 
-            row.innerHTML = `
-                        <div style="display: flex; align-items: center; gap: 15px;">
+        row.innerHTML = `
+                        <div style="display: flex; align-items: center; gap: 12px;">
                             ${logoHtml}
                             <div>
-                                <div style="color: ${sq.isLeader ? '#f1c40f' : 'white'}; font-weight: bold; font-family: sans-serif; font-size: 16px;">
+                                <div style="color: #fff; font-weight: bold; font-family: sans-serif; font-size: 15px;">
                                     ${escapeHTML(sq.name)}
                                 </div>
-                                <div style="color: #aaa; font-size: 12px; font-family: sans-serif; margin-top: 4px;">${sq.memberCount} Miembros</div>
                             </div>
                         </div>
-                        <span style="color: #777; font-size: 20px;">➜</span>
                     `;
 
             row.onclick = () => {
@@ -658,38 +837,82 @@ ws.onmessage = (event) => {
         const sq = data.squad;
         window.mySquadData = sq; // Save for tasks menu
         document.getElementById('my-squad-title').innerText = sq.name;
-        document.getElementById('my-squad-member-count').innerText = `${sq.members.length + 1} / 25 Miembros`;
+        const memberNumEl = document.getElementById('my-squad-member-count-num');
+        if (memberNumEl) memberNumEl.innerText = String(sq.members.length + 1);
 
-        // Poner el Logo en Grande
+        // Base minutes (same stat shown in the leaderboard)
+        const baseTimeEl = document.getElementById('my-squad-base-time');
+        if (baseTimeEl) {
+            const baseMins = Number(sq.territoryTimeMinutes || 0) || 0;
+            baseTimeEl.textContent = (typeof t === 'function')
+                ? t('squad.baseTime').replace('{n}', baseMins)
+                : `Base: ${baseMins} min`;
+        }
+
+        // Description + clan look (customization tool)
+        if (typeof window.applySquadCustomization === 'function') {
+            window.applySquadCustomization(Object.assign({}, sq.customization || {}, {
+                description: sq.description || ''
+            }));
+        }
+
+        // Poner el Logo en Grande (nada si todavía no hay logo)
         const logoContainer = document.getElementById('my-squad-logo-container');
-        if (sq.logo) {
-            logoContainer.innerHTML = `<img src="${sq.logo}" style="width: 100%; height: 100%; object-fit: cover;">`;
-        } else {
-            logoContainer.innerHTML = `🏴‍☠️`;
+        const infoPanelEl = document.getElementById('my-squad-info-panel');
+        if (logoContainer) {
+            const _logoUrl = String(sq.logo || '').trim();
+            if (_logoUrl && typeof window.renderSquadLogo === 'function') {
+                logoContainer.style.display = 'flex';
+                if (infoPanelEl) infoPanelEl.classList.remove('no-logo');
+                window.renderSquadLogo(logoContainer, _logoUrl, sq.name, false);
+                const _img = logoContainer.querySelector('img');
+                if (_img) _img.onerror = () => {
+                    logoContainer.innerHTML = '';
+                    logoContainer.style.display = 'none';
+                    if (infoPanelEl) infoPanelEl.classList.add('no-logo');
+                };
+            } else {
+                logoContainer.innerHTML = '';
+                logoContainer.style.display = 'none';
+                if (infoPanelEl) infoPanelEl.classList.add('no-logo');
+            }
         }
         
         const isLeader = (sq.leader && (sq.leader.id === player.accountId || sq.leader.accountId === player.accountId || sq.leader.name === player.username));
         const isMember = isLeader || (sq.members && sq.members.some(m => (m.accountId && m.accountId === player.accountId) || (m.name && m.name === player.username)));
 
+        // Customize is leader-only (client gate; the server enforces it too)
+        window.isMySquadLeader = !!isLeader;
+        const customizeBtn = document.getElementById('open-squad-customize');
+        if (customizeBtn) customizeBtn.style.display = isLeader ? 'block' : 'none';
+        if (!isLeader) {
+            const customizeModal = document.getElementById('squad-customize-modal');
+            if (customizeModal) customizeModal.style.display = 'none';
+        }
+
         // Mostrar botón de "Editar" SOLO si soy el líder
         const editBtn = document.getElementById('edit-squad-btn');
         if (isLeader) {
-            editBtn.style.display = 'block';
+            editBtn.style.display = 'flex';
             editBtn.onclick = () => {
                 originalSquadName = sq.name;
                 currentEditSquadId = sq.id;
                 editSquadNameInput.value = sq.name;
                 editSquadLogoInput.value = sq.logo || "";
                 squadEditMsg.innerText = "";
-                confirmEditSquad.innerText = "Guardar Logo (Gratis)";
+                if (typeof window.setEditSquadSaveLabel === 'function') {
+                    window.setEditSquadSaveLabel((typeof t === 'function') ? t('profile.save') : "Guardar");
+                } else {
+                    confirmEditSquad.innerText = "Guardar";
+                }
+                const _infoTip = document.getElementById('edit-squad-info-tip');
+                if (_infoTip) _infoTip.hidden = true;
                 const previewName = document.getElementById('edit-squad-name-preview');
                 if (previewName) previewName.innerText = sq.name;
                 const previewLogo = document.getElementById('edit-squad-logo-preview');
                 if (previewLogo) {
-                    if (sq.logo) {
-                        previewLogo.innerHTML = `<img src="${sq.logo}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.parentElement.innerHTML='🏴‍☠️';">`;
-                    } else {
-                        previewLogo.innerHTML = "🏴‍☠️";
+                    if (typeof window.renderEditSquadLogo === 'function') {
+                        window.renderEditSquadLogo(previewLogo, sq.logo);
                     }
                 }
                 mySquadModal.style.display = 'none';
@@ -709,20 +932,21 @@ ws.onmessage = (event) => {
                 toggleTagBtn.style.display = 'block';
                 const isTagEquipped = (player.squad === sq.id);
 
+                // Same look as Members / Customize: no colour accents
+                toggleTagBtn.style.background = '';
+                toggleTagBtn.style.color = '';
+                toggleTagBtn.style.border = '';
+
                 if (isTagEquipped) {
-                    toggleTagBtn.innerText = "Tag Equipado";
-                    toggleTagBtn.style.background = "rgba(46, 204, 113, 0.2)";
-                    toggleTagBtn.style.color = "#2ecc71";
-                    toggleTagBtn.style.border = "1px solid #2ecc71";
+                    toggleTagBtn.setAttribute('data-i18n', 'squad.tagEquipped');
                 } else {
-                    toggleTagBtn.innerText = "Equipar este Tag";
-                    toggleTagBtn.style.background = "rgba(255, 255, 255, 0.1)";
-                    toggleTagBtn.style.color = "white";
-                    toggleTagBtn.style.border = "1px solid rgba(255, 255, 255, 0.3)";
+                    toggleTagBtn.setAttribute('data-i18n', 'squad.tagEquip');
                 }
+                if (typeof window.applyTranslations === 'function') window.applyTranslations();
 
                 toggleTagBtn.onclick = () => {
-                    toggleTagBtn.innerText = "Procesando...";
+                    toggleTagBtn.removeAttribute('data-i18n');
+                    toggleTagBtn.innerText = (typeof t === 'function') ? t('squad.processing') : "Processing...";
                     ws.send(MessagePack.encode({ type: 'toggle_squad_tag', squadId: sq.id }));
                 };
             }
@@ -733,11 +957,20 @@ ws.onmessage = (event) => {
                     leaveBtn.style.display = 'none';
                 } else {
                     leaveBtn.style.display = 'block';
-                    leaveBtn.innerText = "Abandonar";
+                    leaveBtn.innerText = (typeof t === 'function') ? t('squad.leave') : "Leave";
                     leaveBtn.onclick = () => {
-                        if (confirm(`¿Estás seguro de que quieres abandonar el clan "${sq.name}"?`)) {
-                            leaveBtn.innerText = "Saliendo...";
+                        const doLeave = () => {
+                            leaveBtn.removeAttribute('data-i18n');
+                            leaveBtn.innerText = (typeof t === 'function') ? t('squad.leaving') : "Leaving...";
                             ws.send(MessagePack.encode({ type: 'leave_squad', squadId: sq.id }));
+                        };
+                        if (typeof window.showSquadLeaveConfirm === 'function') {
+                            window.showSquadLeaveConfirm(leaveBtn, doLeave);
+                        } else {
+                            const confirmMsg = (typeof t === 'function')
+                                ? t('squad.leaveConfirm').replace('{name}', sq.name)
+                                : `Leave the clan "${sq.name}"?`;
+                            if (confirm(confirmMsg)) doLeave();
                         }
                     };
                 }
@@ -751,7 +984,19 @@ ws.onmessage = (event) => {
         // Dibujar miembros
         renderSquadGrid(sq);
 
-
+    }
+    else if (data.type === 'squad_customization_saved') {
+        if (window.mySquadData) {
+            window.mySquadData.customization = data.customization;
+            if (typeof data.description === 'string') window.mySquadData.description = data.description;
+        }
+        if (typeof window.applySquadCustomization === 'function') {
+            window.applySquadCustomization(Object.assign({}, data.customization || {}, {
+                description: (typeof data.description === 'string')
+                    ? data.description
+                    : ((window.mySquadData && window.mySquadData.description) || '')
+            }));
+        }
     }// --- RECIBIR DATOS DEL LEADERBOARD ---
     else if (data.type === 'squad_leaderboard_data') {
         currentLeaderboardData = {
@@ -803,15 +1048,20 @@ ws.onmessage = (event) => {
         player.squadName = data.squadName;
         player.squadLogo = data.squadLogo;
 
-        // 🛑 EL FIX: Sin alert(). El botón muta a verde por 1 segundo y cierra.
+        // Sin alert(): el botón pasa a "Guardado" con su icono y vuelve a Mi Clan
         const btnEdit = document.getElementById('confirm-edit-squad');
         if (btnEdit) {
-            btnEdit.innerText = "¡Guardado con Éxito!";
-            btnEdit.style.background = "#2ecc71";
+            if (typeof window.setEditSquadSaveLabel === 'function') {
+                window.setEditSquadSaveLabel((typeof t === 'function') ? t('squad.edit.saved') : "Guardado");
+            }
             setTimeout(() => {
-                squadEditModal.style.display = 'none';
-                btnEdit.style.background = "#f1c40f";
-                btnEdit.innerText = "Guardar Cambios";
+                const editEl = document.getElementById('squad-edit-modal');
+                const myEl = document.getElementById('my-squad-modal');
+                if (editEl) editEl.style.display = 'none';
+                if (myEl) myEl.style.display = 'flex';
+                if (typeof window.setEditSquadSaveLabel === 'function') {
+                    window.setEditSquadSaveLabel((typeof t === 'function') ? t('profile.save') : "Guardar");
+                }
             }, 1200);
         }
 
@@ -820,7 +1070,11 @@ ws.onmessage = (event) => {
     }
     else if (data.type === 'edit_squad_error') {
         document.getElementById('squad-edit-msg').innerText = data.message;
-        document.getElementById('confirm-edit-squad').innerText = "Reintentar";
+        if (typeof window.setEditSquadSaveLabel === 'function') {
+            window.setEditSquadSaveLabel((typeof t === 'function') ? t('squad.edit.retry') : "Reintentar");
+        } else {
+            document.getElementById('confirm-edit-squad').innerText = "Reintentar";
+        }
     }
     // --- NO TIENE SQUADS ---
     else if (data.type === 'no_squads_found') {
@@ -873,11 +1127,15 @@ ws.onmessage = (event) => {
 
             const goBtn = document.getElementById('go-to-new-squad-btn');
             if (goBtn) {
-                goBtn.style.display = "block";
+                goBtn.style.display = "flex";
                 goBtn.onclick = () => {
                     document.getElementById('squad-create-modal').style.display = 'none';
-                    createBtn.style.display = "block";
-                    createBtn.innerText = "2000 Argons";
+                    createBtn.style.display = "flex";
+                    if (typeof window.setCreateSquadLabel === 'function') {
+                        window.setCreateSquadLabel("2000", { price: true });
+                    } else {
+                        createBtn.innerText = "2000";
+                    }
                     goBtn.style.display = "none";
                     lastSquadMenu = 'main';
                     ws.send(MessagePack.encode({ type: 'get_squad_details', squadId: data.squadId }));
@@ -897,6 +1155,18 @@ ws.onmessage = (event) => {
             window.updateProfileModalWithData(data.profile, data.targetId);
         }
     }
+    else if (data.type === 'profile_customization_saved') {
+        if (window.player) {
+            window.player.profileCustomization = data.customization;
+            window.player.customization = data.customization;
+        }
+        if (typeof window.applyProfileCustomization === 'function') {
+            window.applyProfileCustomization(data.customization);
+        }
+        if (typeof window.setProfileCustomizeState === 'function') {
+            window.setProfileCustomizeState(data.customization);
+        }
+    }
     else if (data.type === 'squad_error') {
         // 1. Mensajes del creador de Squads
         const createMsg = document.getElementById('squad-create-msg');
@@ -905,7 +1175,13 @@ ws.onmessage = (event) => {
             createMsg.innerText = data.message;
         }
         const confirmBtn = document.getElementById('confirm-create-squad');
-        if (confirmBtn) confirmBtn.innerText = "2000 Argons";
+        if (confirmBtn) {
+            if (typeof window.setCreateSquadLabel === 'function') {
+                window.setCreateSquadLabel("2000", { price: true });
+            } else {
+                confirmBtn.innerText = "2000";
+            }
+        }
 
         // 2. Botón de Invitación de Perfil (Inyectar el error en el botón)
         const inviteBtn = document.getElementById('invite-squad-btn');
@@ -952,7 +1228,7 @@ ws.onmessage = (event) => {
             const pmHeaderAvatar = document.getElementById('pm-header-avatar');
             if (pmHeaderAvatar) {
                 pmHeaderAvatar.innerHTML = "";
-                pmHeaderAvatar.appendChild(createAvatarCanvas(36, data.targetAccountId, currentChatTargetHead));
+                pmHeaderAvatar.appendChild(createAvatarCanvas(44, data.targetAccountId, currentChatTargetHead));
             }
 
             renderPMHistory(data.history);
@@ -1127,6 +1403,9 @@ ws.onmessage = (event) => {
         }
 
         if (data.type === 'init') {
+        initReceived = true;
+        window.__aargonInitReceived = true;
+        hideBootDiag();
         // 🚨 ACTUALIZA EL BOTÓN TAN PRONTO COMO ENTRA EL JUGADOR
         updateSquadChatButton();
         if(authOverlay) authOverlay.style.pointerEvents = 'none';
@@ -1348,9 +1627,8 @@ ws.onmessage = (event) => {
         if (islandText && islandFill) {
             islandText.innerText = `${player.hp} / 100`;
             islandFill.style.width = `${player.hp}%`;
-            if (player.hp > 50) islandFill.style.backgroundColor = '#2ecc71';
-            else if (player.hp > 25) islandFill.style.backgroundColor = '#f1c40f';
-            else islandFill.style.backgroundColor = '#e74c3c';
+            islandFill.style.backgroundColor = '';
+            islandFill.classList.remove('hp-damaged');
         }
         otherPlayers = {}; // CLEAR GHOSTS WHEN JOINING NEW PLANET
         for (let id in data.players) {
@@ -1853,6 +2131,7 @@ ws.onmessage = (event) => {
 
         // --- 1. SI YO RECIBÍ EL DAÑO O LA CURACIÓN ---
         if (data.targetId === myId) {
+            const previousHp = player.hp;
             player.hp = data.newHp;
             player.health = data.newHp; // 🛑 EL FIX: Sincroniza la barra de vida sobre tu cabeza
             player.isDead = data.isDead;
@@ -1900,9 +2179,11 @@ ws.onmessage = (event) => {
 
             if (islandFill) {
                 islandFill.style.width = `${player.hp}%`;
-                if (player.hp > 50) islandFill.style.backgroundColor = '#2ecc71'; // Verde
-                else if (player.hp > 25) islandFill.style.backgroundColor = '#f1c40f'; // Amarillo
-                else islandFill.style.backgroundColor = '#e74c3c'; // Rojo
+                islandFill.style.backgroundColor = '';
+                const tookDamage = data.damageDealt > 0 || data.newHp < previousHp;
+                const healedHp = data.damageDealt < 0 || data.newHp > previousHp;
+                if (tookDamage) islandFill.classList.add('hp-damaged');
+                else if (healedHp) islandFill.classList.remove('hp-damaged');
             }
         }
 
@@ -2132,6 +2413,8 @@ ws.onmessage = (event) => {
         player.hotbar = data.player.hotbar || ["none", "none", "none"];
         player.quickSwaps = data.player.quickSwaps || [];
         player.accountId = data.player.accountId;
+        // --- PROFILE CUSTOMIZATION: hydrate from the login payload ---
+        player.profileCustomization = data.player.profileCustomization || {};
         // Ya es una cuenta real: dejar de tratarlo como guest y limpiar su guardado local
         player.isGuest = false;
         if (typeof window.clearGuestSnapshot === 'function') window.clearGuestSnapshot();
@@ -2190,6 +2473,7 @@ ws.onmessage = (event) => {
 
         // MORPH THE TRAY BUTTON INTO "SIGN OUT"
         isLoggedIn = true;
+        window.isLoggedIn = true;
         const authBg = appAuth.querySelector('.app-bg');
         const authText = appAuth.querySelector('span');
 
@@ -2241,19 +2525,7 @@ ws.onmessage = (event) => {
 
         if (typeof wakeUpIsland === 'function') wakeUpIsland(5000);
 
-        const notifCanvas = document.getElementById('notif-canvas');
-        const hImg = window.headImg || (typeof headImg !== 'undefined' ? headImg : null);
-        if (notifCanvas && hImg && hImg.complete) {
-            const nCtx = notifCanvas.getContext('2d');
-            if (nCtx) {
-                nCtx.clearRect(0, 0, notifCanvas.width, notifCanvas.height);
-                const frameW = window.FRAME_WIDTH || (typeof FRAME_WIDTH !== 'undefined' ? FRAME_WIDTH : 48);
-                const headFrameH = hImg.height / 4;
-                const drawW = 32;
-                const drawH = 32 * (headFrameH / frameW);
-                nCtx.drawImage(hImg, 0, 0, frameW, headFrameH, (notifCanvas.width - drawW) / 2, (notifCanvas.height - drawH) / 2, drawW, drawH);
-            }
-        }
+        drawNotifHeadIcon();
     }
     // --- RECIBIR INVITACIÓN A UN CLAN ---
     else if (data.type === 'squad_invite') {
@@ -2274,19 +2546,7 @@ ws.onmessage = (event) => {
 
         if (typeof wakeUpIsland === 'function') wakeUpIsland(5000);
 
-        const notifCanvas = document.getElementById('notif-canvas');
-        const hImg = window.headImg || (typeof headImg !== 'undefined' ? headImg : null);
-        if (notifCanvas && hImg && hImg.complete) {
-            const nCtx = notifCanvas.getContext('2d');
-            if (nCtx) {
-                nCtx.clearRect(0, 0, notifCanvas.width, notifCanvas.height);
-                const frameW = window.FRAME_WIDTH || (typeof FRAME_WIDTH !== 'undefined' ? FRAME_WIDTH : 48);
-                const headFrameH = hImg.height / 4;
-                const drawW = 32;
-                const drawH = 32 * (headFrameH / frameW);
-                nCtx.drawImage(hImg, 0, 0, frameW, headFrameH, (notifCanvas.width - drawW) / 2, (notifCanvas.height - drawH) / 2, drawW, drawH);
-            }
-        }
+        drawNotifHeadIcon();
     }
     // --- RECIBIR ACTUALIZACIÓN DEL GANI EDITOR ---
     else if (data.type === 'sync_skeleton') {
@@ -2343,14 +2603,17 @@ function buildZoneUI() {
     }
 
     for (const [key, config] of Object.entries(configs)) {
+        const zoneLabel = (typeof window.zoneLabelForKey === 'function')
+            ? window.zoneLabelForKey(key, config)
+            : config.name;
         if (selectEl) {
-            selectEl.innerHTML += `<option value="${key}">${config.icon} ${config.name}</option>`;
+            selectEl.innerHTML += `<option value="${key}">${zoneLabel}</option>`;
         }
         if (modalSelectEl) {
-            modalSelectEl.innerHTML += `<option value="${key}">${config.icon} ${config.name}</option>`;
+            modalSelectEl.innerHTML += `<option value="${key}">${zoneLabel}</option>`;
         }
         if (filterContainer) {
-            filterContainer.innerHTML += `<button class="tool-btn zone-filter-btn" data-target="${key}" style="background: rgba(255,255,255,0.1);">${config.icon} ${config.name}</button>`;
+            filterContainer.innerHTML += `<button class="tool-btn zone-filter-btn" data-target="${key}" style="background: rgba(255,255,255,0.1);">${zoneLabel}</button>`;
         }
     }
 
@@ -2546,3 +2809,82 @@ if (typeof ws !== 'undefined') {
 }
 
 
+
+// =========================================================
+// Squad logo: image fallback to a monogram when empty/broken
+// =========================================================
+function squadLogoInitials(name) {
+    const clean = String(name || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return '?';
+    const parts = clean.split(' ');
+    if (parts.length >= 2 && parts[0] && parts[1]) {
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function showSquadLogoFallback(el, name) {
+    if (!el) return;
+    el.innerHTML = '';
+    const span = document.createElement('span');
+    span.className = 'squad-logo-fallback';
+    span.textContent = squadLogoInitials(name);
+    el.appendChild(span);
+}
+
+function renderSquadLogo(el, url, name, allowFallback) {
+    if (!el) return;
+    el.dataset.squadName = name || '';
+    const clean = String(url || '').trim();
+    if (clean && !/^\s*javascript:/i.test(clean)) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'cover';
+        img.onerror = () => {
+            if (allowFallback === false) el.innerHTML = '';
+            else showSquadLogoFallback(el, name);
+        };
+        img.src = clean;
+        el.innerHTML = '';
+        el.appendChild(img);
+    } else if (allowFallback === false) {
+        el.innerHTML = '';
+    } else {
+        showSquadLogoFallback(el, name);
+    }
+}
+
+window.renderSquadLogo = renderSquadLogo;
+window.showSquadLogoFallback = showSquadLogoFallback;
+
+// Clan settings preview: empty outline with a literal "NO LOGO YET"
+function showEditSquadLogoEmpty(el) {
+    if (!el) return;
+    el.innerHTML = '';
+    const span = document.createElement('span');
+    span.className = 'squad-logo-empty';
+    span.textContent = 'NO LOGO YET';
+    el.appendChild(span);
+}
+
+function renderEditSquadLogo(el, url) {
+    if (!el) return;
+    const clean = String(url || '').trim();
+    if (clean && !/^\s*javascript:/i.test(clean)) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'cover';
+        img.onerror = () => showEditSquadLogoEmpty(el);
+        img.src = clean;
+        el.innerHTML = '';
+        el.appendChild(img);
+    } else {
+        showEditSquadLogoEmpty(el);
+    }
+}
+
+window.renderEditSquadLogo = renderEditSquadLogo;

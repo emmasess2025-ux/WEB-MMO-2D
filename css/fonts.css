@@ -1,0 +1,43 @@
+/* =========================================================
+   Self-hosted webfonts (no third-party request at runtime).
+   Files live in /fonts and are preloaded per page:
+     demo.html  -> science-gothic-latin-var.woff2
+     index.html -> outfit-latin-var.woff2
+   VT323 is declared too, but loads on demand only (terminal surfaces).
+   Latin subset only: covers EN/ES (U+00A0-00FF includes á é í ó ú ñ ¿ ¡).
+   Both families are SIL Open Font License 1.1 (see /fonts/OFL.txt).
+   ========================================================= */
+
+@font-face {
+    font-family: 'VT323';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../fonts/vt323-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* variable: one file covers every weight the UI asks for (300/500/700/900) */
+@font-face {
+    font-family: 'Outfit';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/outfit-latin-var.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* =========================================================
+   Science Gothic — main game UI face (variable 100-900).
+   demo.html preloads this file; VT323 stays as the on-demand
+   terminal face via --font-terminal.
+   ========================================================= */
+@font-face {
+    font-family: 'Science Gothic';
+    font-style: normal;
+    font-weight: 100 900;
+    font-stretch: 100%;
+    font-display: swap;
+    src: url('../fonts/science-gothic-latin-var.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

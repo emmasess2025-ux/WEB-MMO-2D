@@ -22,6 +22,11 @@ let shopAnimFrame = 0;
 function drawShopPlayerPreview() {
     if (!isShopOpen) return;
 
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.drawShop) {
+        if (window.AargonPixiPreviews.drawShop()) return;
+        if (!window.AargonPixiPreviews.shopFailed) return; // wait for Pixi init
+    }
+
     if (!uiShopPreviewCanvas) return;
     const pCtx = uiShopPreviewCanvas.getContext('2d');
     pCtx.imageSmoothingEnabled = false;
@@ -232,9 +237,9 @@ function openShopModal(itemId) {
         viewData.uiStats.forEach(stat => {
             // Genera una "mini tarjeta horizontal" por cada estadística
             statsContainer.innerHTML += `
-                        <div style="background: rgba(255,255,255,0.05); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between;">
-                            <span style="color: #aaa; font-size: 11px; text-transform: uppercase; display: flex; align-items: center; gap: 6px;">${stat.icon} ${stat.label}</span> 
-                            <span style="color: white; font-weight: bold; font-size: 14px;">${stat.value}</span>
+                        <div style="background: none; padding: 2px 0; border: 0; border-radius: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+                            <span style="color: #9a9a9a; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; display: flex; align-items: center; gap: 6px;">${stat.icon} ${stat.label}</span> 
+                            <span style="color: #fff; font-weight: 600; font-size: 13px;">${stat.value}</span>
                         </div>
                     `;
         });
@@ -257,18 +262,24 @@ function openShopModal(itemId) {
     // 7. Configurar Botón de Compra
     const buyItemBtn = document.getElementById('buy-item-btn');
     buyItemBtn.innerHTML = ` <img src="items/icons/aargon-green.png" class="pixel-icon" style="width: 18px; height: 18px;" alt=""> <span id="shop-item-price">${viewData.price}</span>`;
-    buyItemBtn.style.background = "#2ecc71";
+    buyItemBtn.style.background = 'none';
 
     shopModal.style.display = 'flex';
 }
 closeShopModal.addEventListener('click', () => {
     shopModal.style.display = 'none';
     isShopOpen = false;
+    lastShopTile = null;
 
     // --- NUEVO: APAGAR EL GIRADOR (Por rendimiento) ---
     if (shopPreviewRotationInterval) {
         clearInterval(shopPreviewRotationInterval); // Matamos el timer
         shopPreviewRotationInterval = null; // Limpiamos la variable
+    }
+
+    // Release the preview WebGL context while the modal is closed.
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeShop) {
+        window.AargonPixiPreviews.disposeShop();
     }
 });
 
@@ -276,7 +287,7 @@ buyItemBtn.addEventListener('click', () => {
     if (currentShopItemId && ws.readyState === WebSocket.OPEN) {
         // Cambiar visualmente el botón para dar feedback
             buyItemBtn.innerText = (typeof t === 'function') ? t('shop.processing') : "Procesando...";
-        buyItemBtn.style.background = "#f1c40f";
+        buyItemBtn.style.background = 'none';
 
         // Ocultar el tip de la guía al confirmar la compra
         if (typeof window.guideTipHide === 'function') window.guideTipHide();
@@ -298,6 +309,8 @@ const triggerReload = (e) => {
         // Solo recargar si nos faltan balas
         if (stats && player.ammo < stats.magSize) {
             player.isReloading = true;
+            player.reloadStartTime = Date.now();
+            player.reloadDuration = stats.reloadTime;
 
             // 🔊 NUEVO: Play Reload Sound
             playItemSound(player.equippedWeapon, 'reload', 0.6)
@@ -308,6 +321,8 @@ const triggerReload = (e) => {
                 player.ammo = stats.magSize;
                 if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) ws.send(MessagePack.encode({ type: 'reload_weapon', weaponId: player.equippedWeapon }));
                 player.isReloading = false;
+                player.reloadStartTime = 0;
+                player.reloadDuration = 0;
             }, stats.reloadTime);
         }
     }

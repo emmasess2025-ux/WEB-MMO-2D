@@ -1,5 +1,5 @@
-﻿// =========================================================
-// ðŸ› ï¸ SHARED MAP & LEVEL EDITOR STATE
+// =========================================================
+// 🛠️ SHARED MAP & LEVEL EDITOR STATE
 // =========================================================
 var TILESET_CONFIG = window.TILESET_CONFIG || [];
 window.TILESET_CONFIG = TILESET_CONFIG;
@@ -76,7 +76,7 @@ if (tabSearchInput && tilesetTabsContainer) {
     });
 }
 
-// --- LÃ“GICA DEL BOTÃ“N DE EDIT MODE ---
+// --- LÓGICA DEL BOTÓN DE EDIT MODE ---
 if (appEditMode) {
     appEditMode.addEventListener('click', () => {
         if (typeof appTray !== 'undefined' && appTray) appTray.classList.remove('open');
@@ -87,11 +87,15 @@ if (appEditMode) {
             const editorToolbar = document.getElementById('editor-toolbar');
             if (editorToolbar) editorToolbar.style.display = 'flex';
             if (tilePalette) tilePalette.style.display = 'flex';
-            if (coordHelper) coordHelper.style.display = 'block';
+            if (coordHelper) coordHelper.style.display = 'flex';
 
             if (!pCanvas) {
                 pCanvas = document.getElementById('palette-canvas');
-                if (pCanvas) pCtx = pCanvas.getContext('2d');
+                if (pCanvas) {
+                    pCtx = (window.AargonRenderer && window.AargonRenderer.isPixi)
+                        ? null
+                        : pCanvas.getContext('2d');
+                }
                 PALETTE_SCALE = 2;
                 if (typeof attachPaletteListeners === 'function') attachPaletteListeners();
 
@@ -174,7 +178,7 @@ function switchTileset(index) {
 }
 window.switchTileset = switchTileset;
 
-// BotÃ³n de la "X" para cerrar la paleta lateral
+// Botón de la "X" para cerrar la paleta lateral
 if (closePalette) {
     closePalette.addEventListener('click', () => {
         if (editMode && appEditMode) appEditMode.click();
@@ -182,7 +186,7 @@ if (closePalette) {
 }
 
 // =========================================================
-// âš¡ GOD PANEL & ADMIN ONLINE PLAYERS CONTROLLER
+// ⚡ GOD PANEL & ADMIN ONLINE PLAYERS CONTROLLER
 // =========================================================
 const appGodPanel = document.getElementById('app-god-panel');
 const godModal = document.getElementById('god-modal');
@@ -235,9 +239,9 @@ function selectGodTarget(p) {
     const adminFreezeBtn = document.getElementById('admin-freeze-btn');
     if (adminFreezeBtn) {
         if (p.isFrozen) {
-            adminFreezeBtn.innerHTML = '❄️ Unfreeze';
+            adminFreezeBtn.innerHTML = '?? Unfreeze';
         } else {
-            adminFreezeBtn.innerHTML = '❄️ Freeze';
+            adminFreezeBtn.innerHTML = '?? Freeze';
         }
     }
     renderGodOnlinePlayers();
@@ -270,7 +274,8 @@ window.sendAdminCommand = sendAdminCommand;
 
 // Helper to render character head avatar in the God Panel (matching friends-modal style)
 function createGodAvatarCanvas(playerData, size = 28) {
-    const canvas = document.createElement('canvas');
+    const usePixi = !!window.AargonPixiIcons;
+    const canvas = document.createElement(usePixi ? 'img' : 'canvas');
     canvas.width = size;
     canvas.height = size;
     canvas.style.borderRadius = "6px";
@@ -278,9 +283,10 @@ function createGodAvatarCanvas(playerData, size = 28) {
     canvas.style.border = "1px solid rgba(255, 255, 255, 0.12)";
     canvas.style.flexShrink = "0";
     canvas.style.boxShadow = "0 1px 3px rgba(0,0,0,0.35)";
+    if (usePixi) canvas.style.imageRendering = "pixelated";
 
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+    const ctx = usePixi ? null : canvas.getContext('2d');
+    if (ctx) ctx.imageSmoothingEnabled = false;
 
     let headId = 'head_default';
     if (playerData) {
@@ -306,19 +312,31 @@ function createGodAvatarCanvas(playerData, size = 28) {
 
     const draw = (img) => {
         if (!img || !img.complete || img.naturalWidth <= 0) return;
-        ctx.clearRect(0, 0, size, size);
-        ctx.imageSmoothingEnabled = false;
         const frameW = (typeof FRAME_WIDTH !== 'undefined') ? FRAME_WIDTH : 48;
         const headFrameH = img.height / 4 || 48;
         const zoom = size / 32;
         const drawW = frameW * zoom;
         const drawH = headFrameH * zoom;
+        const spec = {
+            img: img,
+            sx: 0, sy: 0, sw: frameW, sh: headFrameH,
+            targetW: size, targetH: size,
+            x: (size - drawW) / 2,
+            y: (size - drawH) / 2 + (3 * zoom),
+            w: drawW, h: drawH
+        };
+
+        if (usePixi) {
+            window.AargonPixiIcons.setImg(canvas, spec, true);
+            return;
+        }
+
+        ctx.clearRect(0, 0, size, size);
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(
             img,
             0, 0, frameW, headFrameH,
-            (size - drawW) / 2,
-            (size - drawH) / 2 + (3 * zoom),
-            drawW, drawH
+            spec.x, spec.y, drawW, drawH
         );
     };
 
@@ -421,7 +439,7 @@ function renderGodOnlinePlayers(playersList) {
     const totalCount = (selfObj ? 1 : 0) + otherPlayersList.length;
 
     if (godOnlineCount) godOnlineCount.innerText = totalCount;
-    if (godOnlineBadge) godOnlineBadge.innerText = `ðŸŸ¢ ${totalCount} Online`;
+    if (godOnlineBadge) godOnlineBadge.innerText = `🟢 ${totalCount} Online`;
 
     if (!godPlayersList) return;
 
@@ -488,11 +506,11 @@ function renderGodOnlinePlayers(playersList) {
             <div style="display: flex; align-items: center; gap: 4px; overflow: hidden;">
                 <span style="display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #38ef7d; box-shadow: 0 0 5px #38ef7d; flex-shrink: 0;"></span>
                 <span style="font-size: 10.5px; font-weight: 800; color: #38ef7d; letter-spacing: 0.5px;">Yo</span>
-                <span style="font-size: 7.5px; background: rgba(56,239,125,0.22); color: #38ef7d; border: 1px solid rgba(56,239,125,0.4); padding: 0.5px 3.5px; border-radius: 3px; font-weight: 800;">TÃš</span>
+                <span style="font-size: 7.5px; background: rgba(56,239,125,0.22); color: #38ef7d; border: 1px solid rgba(56,239,125,0.4); padding: 0.5px 3.5px; border-radius: 3px; font-weight: 800;">TÚ</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px; font-size: 8.5px; color: #8fa095;">
-                <span>ðŸ“ ${curX}, ${curY}</span>
-                <span style="color: ${hpColor}; font-weight: bold;">ðŸ’š ${hpPercent}%</span>
+                <span>📍 ${curX}, ${curY}</span>
+                <span style="color: ${hpColor}; font-weight: bold;">💚 ${hpPercent}%</span>
             </div>
         `;
 
@@ -511,7 +529,7 @@ function renderGodOnlinePlayers(playersList) {
         if (!showSelf) {
             godPlayersList.innerHTML = `
                 <div style="text-align: center; padding: 25px 10px; color: #888; font-size: 11px;">
-                    ${query ? 'ðŸ” No players matching "' + query + '"' : 'â³ No other players online'}
+                    ${query ? '🔍 No players matching "' + query + '"' : '⏳ No other players online'}
                 </div>
             `;
         }
@@ -571,7 +589,7 @@ function renderGodOnlinePlayers(playersList) {
         let distText = '';
         if (typeof player !== 'undefined' && player.worldX !== undefined && p.worldX !== undefined) {
             const dist = Math.round(Math.hypot(p.worldX - player.worldX, p.worldY - player.worldY));
-            distText = `<span style="font-size: 8.5px; color: #38ef7d; opacity: 0.9;">ðŸ“ ${dist}px</span>`;
+            distText = `<span style="font-size: 8.5px; color: #38ef7d; opacity: 0.9;">📏 ${dist}px</span>`;
         }
 
         const avatarCanvas = createGodAvatarCanvas(p, 28);
@@ -587,7 +605,7 @@ function renderGodOnlinePlayers(playersList) {
                 ${roleBadge}
             </div>
             <div style="display: flex; align-items: center; gap: 6px; font-size: 8.5px; color: #aaa;">
-                <span>ðŸ“ ${p.worldX || 0}, ${p.worldY || 0}</span>
+                <span>📍 ${p.worldX || 0}, ${p.worldY || 0}</span>
                 ${distText}
             </div>
             <!-- HP Bar -->
@@ -600,8 +618,8 @@ function renderGodOnlinePlayers(playersList) {
         actionsDiv.style.cssText = `display: flex; gap: 3px; align-items: center; flex-shrink: 0;`;
         actionsDiv.onclick = (e) => e.stopPropagation();
         actionsDiv.innerHTML = `
-            <button class="god-quick-btn" title="Goto (Teleport)" data-action="admin_teleport" data-target="${p.gameId || p.id}" style="padding: 3px 5px; font-size: 9px; background: #9b59b6; color: #fff; border: none; border-radius: 3px; cursor: pointer; font-weight: bold; transition: 0.15s;">ðŸš€</button>
-            <button class="god-quick-btn" title="Bring (Summon)" data-action="admin_summon" data-target="${p.gameId || p.id}" style="padding: 3px 5px; font-size: 9px; background: #3498db; color: #fff; border: none; border-radius: 3px; cursor: pointer; font-weight: bold; transition: 0.15s;">ðŸ§²</button>
+            <button class="god-quick-btn" title="Goto (Teleport)" data-action="admin_teleport" data-target="${p.gameId || p.id}" style="padding: 3px 5px; font-size: 9px; background: #9b59b6; color: #fff; border: none; border-radius: 3px; cursor: pointer; font-weight: bold; transition: 0.15s;">🚀</button>
+            <button class="god-quick-btn" title="Bring (Summon)" data-action="admin_summon" data-target="${p.gameId || p.id}" style="padding: 3px 5px; font-size: 9px; background: #3498db; color: #fff; border: none; border-radius: 3px; cursor: pointer; font-weight: bold; transition: 0.15s;">🧲</button>
         `;
 
         row.appendChild(avatarCanvas);
@@ -628,7 +646,7 @@ function renderGodOnlinePlayers(playersList) {
 }
 window.renderGodOnlinePlayers = renderGodOnlinePlayers;
 
-// --- 🚩 PANEL DE REPORTES (dentro de #god-modal-content) ---
+// --- ?? PANEL DE REPORTES (dentro de #god-modal-content) ---
 function requestAdminReports() {
     if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(MessagePack.encode({ type: 'get_reports' }));
@@ -644,8 +662,8 @@ function buildAdminReportsPanel() {
     col.style.cssText = 'flex: 0 0 auto; width: 230px; background: rgba(0,0,0,0.55); padding: 6px; border-radius: 6px; border: 1px solid rgba(241,196,15,0.4); display:flex; flex-direction:column; min-height:0;';
     col.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span style="font-weight:bold; font-size:9.5px; color:#f1c40f; text-transform:uppercase; letter-spacing:0.5px;">🚩 Reportes</span>
-            <button id="god-reports-refresh" style="background:none; border:none; color:#f1c40f; cursor:pointer; font-size:11px;">↻</button>
+            <span style="font-weight:bold; font-size:9.5px; color:#f1c40f; text-transform:uppercase; letter-spacing:0.5px;">?? Reportes</span>
+            <button id="god-reports-refresh" style="background:none; border:none; color:#f1c40f; cursor:pointer; font-size:11px;">?</button>
         </div>
         <div id="god-reports-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:4px; font-family:sans-serif;">Cargando...</div>`;
     content.appendChild(col);
@@ -663,14 +681,14 @@ window.renderAdminReports = function (reports) {
         el.style.cssText = 'background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:5px; padding:5px; font-size:9px; color:#ddd;';
         const d = r.date ? new Date(r.date).toLocaleString() : '';
         const reviewed = r.status === 'reviewed';
-        el.innerHTML = `<div style="color:#f1c40f; font-weight:bold;">${(r.reason || '').toUpperCase()}${reviewed ? ' · ✓' : ''}</div>
+        el.innerHTML = `<div style="color:#f1c40f; font-weight:bold;">${(r.reason || '').toUpperCase()}${reviewed ? ' � ?' : ''}</div>
             <div><span class="rep-name" data-gid="${r.reporterGameId || ''}" title="Click para poner el ID en Target" style="color:#3498db; cursor:pointer; font-weight:bold;">${r.reporterName || r.reporterGameId || '?'}</span>
-            <span style="color:#888;">→</span>
+            <span style="color:#888;">?</span>
             <span class="rep-name" data-gid="${r.targetGameId || ''}" title="Click para poner el ID en Target" style="color:#38ef7d; cursor:pointer; font-weight:bold;">${r.targetName || r.targetGameId || '?'}</span></div>
             ${r.message ? `<div style="color:#aaa; font-style:italic;">"${r.message}"</div>` : ''}
             <div style="color:#666; font-size:8px;">${d}</div>
             <div style="display:flex; gap:4px; margin-top:4px;">
-                <button data-act="reviewed" style="flex:1; font-size:8px; padding:2px; border:none; border-radius:3px; background:${reviewed ? '#27ae60' : '#3498db'}; color:white; cursor:pointer;">${reviewed ? '✓ Revisado' : 'Revisar'}</button>
+                <button data-act="reviewed" style="flex:1; font-size:8px; padding:2px; border:none; border-radius:3px; background:${reviewed ? '#27ae60' : '#3498db'}; color:white; cursor:pointer;">${reviewed ? '? Revisado' : 'Revisar'}</button>
                 <button data-act="delete" style="flex:1; font-size:8px; padding:2px; border:none; border-radius:3px; background:#e74c3c; color:white; cursor:pointer;">Borrar</button>
             </div>`;
         el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -742,12 +760,12 @@ if (appGodPanel && godModal && closeGodModal) {
         godPointerActive = !godPointerActive;
         if (godPointerActive) {
             godPointerBtn.style.background = "#e74c3c";
-            godPointerBtn.innerText = "ðŸ”´ Puntero Activado";
+            godPointerBtn.innerText = "🔴 Puntero Activado";
             const c = document.getElementById('gameCanvas');
             if (c) c.style.cursor = 'crosshair';
         } else {
             godPointerBtn.style.background = "#34495e";
-            godPointerBtn.innerText = "ðŸª„ Activar Puntero MÃ¡gico";
+            godPointerBtn.innerText = "🪄 Activar Puntero Mágico";
             const c = document.getElementById('gameCanvas');
             if (c) c.style.cursor = 'default';
         }
@@ -774,15 +792,15 @@ if (adminFreezeBtn) {
     adminFreezeBtn.addEventListener('click', () => {
         sendAdminCommand('admin_freeze');
         if (adminFreezeBtn.innerText.includes('Unfreeze')) {
-            adminFreezeBtn.innerHTML = '❄️ Freeze';
+            adminFreezeBtn.innerHTML = '?? Freeze';
         } else {
-            adminFreezeBtn.innerHTML = '❄️ Unfreeze';
+            adminFreezeBtn.innerHTML = '?? Unfreeze';
         }
     });
 }
 if (adminTargetIdInput) {
     adminTargetIdInput.addEventListener('input', () => {
-        if (adminFreezeBtn) adminFreezeBtn.innerHTML = '❄️ Freeze';
+        if (adminFreezeBtn) adminFreezeBtn.innerHTML = '?? Freeze';
     });
 }
 
@@ -952,7 +970,7 @@ if (canvasElem) {
     }, true);
 }
 
-// --- LÃ“GICA DE ARRASTRE, REDIMENSIÃ“N Y PERSISTENCIA (LOCALSTORAGE) PARA LA VENTANA DE DIOS ---
+// --- LÓGICA DE ARRASTRE, REDIMENSIÓN Y PERSISTENCIA (LOCALSTORAGE) PARA LA VENTANA DE DIOS ---
 const minGodBtn = document.getElementById('min-god-modal');
 const godModalContent = document.getElementById('god-modal-content');
 const godResizeHandle = document.getElementById('god-resize-handle');
@@ -1169,7 +1187,7 @@ if (godDragHandle && godModal) {
         saveGodModalLayout();
     });
 
-    // 3. RedimensiÃ³n de Ventana (Resize Handle en la esquina)
+    // 3. Redimensión de Ventana (Resize Handle en la esquina)
     if (godResizeHandle) {
         godResizeHandle.addEventListener('pointerdown', (e) => {
             if (isGodMinimized) return;
@@ -1223,7 +1241,7 @@ if (godDragHandle && godModal) {
         godResizeHandle.addEventListener('pointercancel', stopResizing);
     }
 
-    // Inicializar posiciÃ³n y tamaÃ±o guardado
+    // Inicializar posición y tamaño guardado
     loadGodModalLayout();
 }
 

@@ -123,7 +123,7 @@ function updatePlayerDirection() {
     const currentlyMoving = (player.vx !== 0 || player.vy !== 0);
 
     if (currentlyMoving !== player.isMoving) {
-        player.frameX = 0; player.tickCount = 0; player.isMoving = currentlyMoving;
+        player.frameX = 0; player.tickCount = 0; player.animTime = 0; player.isMoving = currentlyMoving;
     }
 
     // --- 1. MIRADA (NUEVO ORDEN: 0=Abajo, 1=Derecha, 2=Izquierda, 3=Arriba) ---
@@ -143,22 +143,39 @@ function updatePlayerDirection() {
         else if (deg > -135 && deg <= -45) player.frameY = 3;
     }
 
-    // --- 2. ANIMACIÃ“N DE LAS PIERNAS (DINÃMICA) ---
-    player.tickCount++;
-
-    const speedMod = player.isMoving ? 1 : 2;
-
-    // ðŸ›‘ LÃMITES EXACTOS DE TU IMAGEN
+    // --- 2. ANIMACIÓN DE LAS PIERNAS / ARMA (FPS POR ESTADO/DIRECCIÓN) ---
+    const armed = !!(player.equippedWeapon && player.equippedWeapon !== "none");
+    const moving = !!player.isMoving;
+    let animState = armed
+        ? (moving ? 'walk_armed' : 'idle_armed')
+        : (moving ? 'walk_unarmed' : 'idle');
     let maxFrames = 4;
-    if (player.equippedWeapon && player.equippedWeapon !== "none") {
-        maxFrames = player.isMoving ? 6 : 1;
+
+    if (armed) {
+        const clip = window.getAnimClip ? window.getAnimClip(animState) : null;
+        maxFrames = clip ? clip.frames : (moving ? 6 : 8);
     } else {
-        maxFrames = player.isMoving ? 8 : 4;
+        maxFrames = moving ? 8 : 4;
     }
 
-    if (player.tickCount > player.ticksPerFrame * speedMod) {
-        player.tickCount = 0;
-        player.frameX = (player.frameX + 1) % maxFrames;
+    if (player.isReloading) {
+        player.frameX = 0;
+        player.animTime = 0;
+    } else if (maxFrames > 1) {
+        const fps = window.getAnimFpsFor
+            ? window.getAnimFpsFor(player.equippedWeapon, animState, player.frameY)
+            : 12;
+        const frameMs = 1000 / Math.max(1, fps);
+        const now = performance.now();
+        if (!player.animTime) player.animTime = now;
+        const elapsed = now - player.animTime;
+        if (elapsed >= frameMs) {
+            const steps = Math.floor(elapsed / frameMs);
+            player.animTime += steps * frameMs;
+            player.frameX = ((Number(player.frameX) || 0) + steps) % maxFrames;
+        }
+    } else {
+        player.frameX = 0;
     }
 }
 

@@ -136,16 +136,58 @@ function renderTutorialStep() {
     }
 }
 
+function isUserLoggedIn() {
+    return (typeof isLoggedIn !== 'undefined' && !!isLoggedIn) || !!window.isLoggedIn;
+}
+
 function closeTutorial() {
     const tutorialModal = document.getElementById('tutorial-modal');
     if (tutorialModal) tutorialModal.style.display = 'none';
     window.restoreTrayAfterModal();
 
-    if (window.ws && window.ws.readyState === WebSocket.OPEN && window.isLoggedIn) {
+    if (window.ws && window.ws.readyState === WebSocket.OPEN && isUserLoggedIn()) {
         window.ws.send(MessagePack.encode({ type: 'tutorial_completed' }));
         if (window.player) window.player.hasSeenTutorial = true;
     }
 }
+
+// Open links outside the PWA / native webview when possible
+function openExternalUrl(url) {
+    const ua = navigator.userAgent || '';
+    const isAndroid = /Android/i.test(ua);
+    const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+
+    // Capacitor: use the Browser plugin if it is installed
+    const capPlugins = window.Capacitor && window.Capacitor.Plugins;
+    if (capPlugins && capPlugins.Browser && typeof capPlugins.Browser.open === 'function') {
+        try {
+            capPlugins.Browser.open({ url });
+            return;
+        } catch (e) { /* fall through */ }
+    }
+
+    // Android installed PWA: intent:// leaves the app and opens Chrome
+    if (isAndroid && isStandalone) {
+        const stripped = String(url).replace(/^https?:\/\//i, '');
+        const fallback = encodeURIComponent(url);
+        try {
+            window.location.href = `intent://${stripped}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+            return;
+        } catch (e) { /* fall through */ }
+    }
+
+    // Everything else: real link with target=_blank
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+window.openExternalUrl = openExternalUrl;
 
 // --- INITIALIZE DOM LISTENERS ---
 window.addEventListener('DOMContentLoaded', () => {
@@ -163,6 +205,25 @@ window.addEventListener('DOMContentLoaded', () => {
     if (island) {
         island.addEventListener('mousedown', () => window.wakeUpIsland(5000));
         island.addEventListener('touchstart', () => window.wakeUpIsland(5000));
+
+        // Click on empty/non-button areas: grow the whole island for 3 seconds.
+        let islandExpandTimer = null;
+        const expandIsland = () => {
+            island.classList.add('island-expanded');
+            clearTimeout(islandExpandTimer);
+            islandExpandTimer = setTimeout(() => {
+                island.classList.remove('island-expanded');
+                islandExpandTimer = null;
+            }, 3000);
+        };
+
+        island.addEventListener('click', (e) => {
+            const interactive = e.target.closest(
+                'button, a, [role="button"], #island-squad-chat-btn, #island-notif-btn, #island-announce-btn, #tasks-btn'
+            );
+            if (interactive) return;
+            expandIsland();
+        });
     }
 
     // Island Announcements
@@ -251,27 +312,27 @@ window.addEventListener('DOMContentLoaded', () => {
     if (appFeedbackBtn) {
         appFeedbackBtn.addEventListener('click', () => {
             window.hideTrayForModal();
-            if (!window.isLoggedIn) {
-                alert("You must be logged in to submit feedback!");
-                window.restoreTrayAfterModal();
+            const errEl = document.getElementById('feedback-error');
+            if (!isUserLoggedIn()) {
+                if (feedbackModal) feedbackModal.style.display = 'flex';
+                if (errEl) {
+                    errEl.textContent = (typeof t === 'function')
+                        ? t('feedback.loginRequired')
+                        : 'You must be logged in to submit feedback!';
+                }
+                if (submitFeedbackBtn) submitFeedbackBtn.disabled = true;
                 return;
             }
+            if (errEl) errEl.textContent = '';
+            if (submitFeedbackBtn) submitFeedbackBtn.disabled = false;
             if (feedbackModal) feedbackModal.style.display = 'flex';
         });
     }
 
     feedbackCategoryBtns.forEach(btn => {
         btn.addEventListener('click', () => {
-            feedbackCategoryBtns.forEach(b => {
-                b.classList.remove('active');
-                b.style.background = 'rgba(0,0,0,0.5)';
-                b.style.border = '1px solid rgba(255,255,255,0.2)';
-                b.style.color = '#aaa';
-            });
+            feedbackCategoryBtns.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            btn.style.background = 'rgba(255,154,158,0.2)';
-            btn.style.border = '1px solid #ff9a9e';
-            btn.style.color = 'white';
             selectedFeedbackCategory = btn.getAttribute('data-category') || "Ideas";
         });
     });
@@ -280,6 +341,9 @@ window.addEventListener('DOMContentLoaded', () => {
         closeFeedbackModalBtn.addEventListener('click', () => {
             if (feedbackModal) feedbackModal.style.display = 'none';
             if (feedbackInput) feedbackInput.value = '';
+            const errEl = document.getElementById('feedback-error');
+            if (errEl) errEl.textContent = '';
+            if (submitFeedbackBtn) submitFeedbackBtn.disabled = false;
             window.restoreTrayAfterModal();
         });
     }
@@ -294,7 +358,16 @@ window.addEventListener('DOMContentLoaded', () => {
     if (submitFeedbackBtn) {
         submitFeedbackBtn.addEventListener('click', () => {
             const text = feedbackInput ? feedbackInput.value.trim() : '';
-            if (!text) return;
+            const errEl = document.getElementById('feedback-error');
+            if (!text) {
+                if (errEl) {
+                    errEl.textContent = (typeof t === 'function')
+                        ? t('feedback.empty')
+                        : 'Please write something first.';
+                }
+                return;
+            }
+            if (errEl) errEl.textContent = '';
 
             submitFeedbackBtn.innerText = "Sending...";
             submitFeedbackBtn.disabled = true;
@@ -315,7 +388,7 @@ window.addEventListener('DOMContentLoaded', () => {
         appDiscordBtn.addEventListener('click', () => {
             const appTray = document.getElementById('app-tray');
             if (appTray) appTray.classList.remove('open');
-            window.open('https://discord.com/invite/7WyCq2DQgD', '_blank', 'noopener,noreferrer');
+            openExternalUrl('https://discord.com/invite/7WyCq2DQgD');
         });
     }
 
@@ -325,8 +398,11 @@ window.addEventListener('DOMContentLoaded', () => {
     const notifText = document.getElementById('notif-text');
     const notifYesBtn = document.getElementById('notif-yes-btn');
     const notifNoBtn = document.getElementById('notif-no-btn');
+    const closeNotifModalBtn = document.getElementById('close-notif-modal');
     const modalAvatarCanvas = document.getElementById('modal-avatar-canvas');
-    const modalCtx = modalAvatarCanvas ? modalAvatarCanvas.getContext('2d') : null;
+    const modalCtx = (window.AargonPixiIcons || !modalAvatarCanvas)
+        ? null
+        : modalAvatarCanvas.getContext('2d');
 
         if (notifToggle) {
         notifToggle.addEventListener('click', () => {
@@ -334,12 +410,14 @@ window.addEventListener('DOMContentLoaded', () => {
                 const req = window.pendingRequests[0];
 
                 if (notifText) {
+                    const nameSpan = '<span id="safe-notif-name" style="color:#3498db; font-weight:bold;"></span>';
                     if (req.type === 'friend_request') {
-                        notifText.innerHTML = `<span id="safe-notif-name" style="color:#3498db; font-weight:bold;"></span> te ha enviado una solicitud de amistad. ¿Aceptas?`;
+                        notifText.innerHTML = `${nameSpan} ${(typeof t === 'function') ? t('island.friendRequest') : 'te ha enviado una solicitud de amistad.'} ${(typeof t === 'function') ? t('island.acceptQuestion') : '¿Aceptas?'}`;
                         const safeName = document.getElementById('safe-notif-name');
                         if (safeName) safeName.innerText = req.senderUsername;
                     } else if (req.type === 'squad_invite') {
-                        notifText.innerHTML = `<span id="safe-notif-name" style="color:#9b59b6; font-weight:bold;"></span> te invita a unirte a su clan: <span id="safe-notif-squad" style="color:#f1c40f; font-weight:bold;"></span>. ¿Aceptas?`;
+                        const squadSpan = '<span id="safe-notif-squad" style="color:#f1c40f; font-weight:bold;"></span>';
+                        notifText.innerHTML = `${nameSpan} ${(typeof t === 'function') ? t('island.squadInvite') : 'te invita a unirte a su clan:'} ${squadSpan} ${(typeof t === 'function') ? t('island.acceptQuestion') : '¿Aceptas?'}`;
                         const safeName = document.getElementById('safe-notif-name');
                         const safeSquad = document.getElementById('safe-notif-squad');
                         if (safeName) safeName.innerText = req.senderUsername;
@@ -347,12 +425,32 @@ window.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
-                if (modalCtx && window.headImg && window.headImg.complete) {
-                    modalCtx.clearRect(0, 0, modalAvatarCanvas.width, modalAvatarCanvas.height);
+                if (window.headImg && window.headImg.complete) {
                     const headFrameH = window.headImg.height / 4;
+                    const frameW = window.FRAME_WIDTH || 48;
                     const drawW = 40;
-                    const drawH = 40 * (headFrameH / (window.FRAME_WIDTH || 48));
-                    modalCtx.drawImage(window.headImg, 0, 0, (window.FRAME_WIDTH || 48), headFrameH, (modalAvatarCanvas.width - drawW) / 2, modalAvatarCanvas.height - drawH, drawW, drawH);
+                    const drawH = 40 * (headFrameH / frameW);
+                    const x = (modalAvatarCanvas.width - drawW) / 2;
+                    const y = modalAvatarCanvas.height - drawH;
+
+                    if (window.AargonPixiIcons) {
+                        window.AargonPixiIcons.set(modalAvatarCanvas, {
+                            img: window.headImg,
+                            sx: 0,
+                            sy: 0,
+                            sw: frameW,
+                            sh: headFrameH,
+                            targetW: modalAvatarCanvas.width,
+                            targetH: modalAvatarCanvas.height,
+                            x: x,
+                            y: y,
+                            w: drawW,
+                            h: drawH
+                        });
+                    } else if (modalCtx) {
+                        modalCtx.clearRect(0, 0, modalAvatarCanvas.width, modalAvatarCanvas.height);
+                        modalCtx.drawImage(window.headImg, 0, 0, frameW, headFrameH, x, y, drawW, drawH);
+                    }
                 }
 
                 if (notifModal) notifModal.style.display = 'flex';
@@ -389,6 +487,13 @@ window.addEventListener('DOMContentLoaded', () => {
                 window.pendingRequests.shift();
                 window.checkPendingRequests();
             }
+        });
+    }
+
+    if (closeNotifModalBtn) {
+        closeNotifModalBtn.addEventListener('click', () => {
+            if (notifModal) notifModal.style.display = 'none';
+            window.checkPendingRequests();
         });
     }
 });

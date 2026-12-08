@@ -23,11 +23,21 @@ if (closeUpdatesModal) {
     });
 }
 
+function stripPatchEmojis(value) {
+    let out = String(value || '');
+    try {
+        out = out.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, '');
+    } catch (e) {
+        out = out.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu, '');
+    }
+    return out.replace(/\u200B/g, '').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 function renderPatchNotes() {
     updatesListContainer.innerHTML = "";
 
     if (!window.PATCH_NOTES || window.PATCH_NOTES.length === 0) {
-        updatesListContainer.innerHTML = '<div style="text-align:center; color:#777; font-style:italic;">No hay noticias recientes.</div>';
+        updatesListContainer.innerHTML = '<div class="pn-empty">' + ((typeof t === 'function') ? t('updates.empty') : 'No hay noticias recientes.') + '</div>';
         return;
     }
 
@@ -38,25 +48,22 @@ function renderPatchNotes() {
 
         // Destacar el parche más reciente
         const isNewest = index === 0;
-        const borderColor = isNewest ? 'rgba(0, 198, 255, 0.5)' : 'rgba(255,255,255,0.1)';
-        const bg = isNewest ? 'rgba(0, 198, 255, 0.05)' : 'rgba(255,255,255,0.02)';
-        const badge = isNewest ? `<span style="background: #00c6ff; color: black; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; margin-left: 10px;">¡NUEVO!</span>` : '';
 
         const noteDiv = document.createElement('div');
-        noteDiv.style.background = bg;
-        noteDiv.style.border = `1px solid ${borderColor}`;
-        noteDiv.style.borderRadius = "10px";
-        noteDiv.style.padding = "15px";
+        noteDiv.className = 'patch-note';
+
+        const title = stripPatchEmojis(note.title);
+        const version = stripPatchEmojis(note.version);
+        const description = stripPatchEmojis(note.description);
+        const newLabel = (typeof t === 'function') ? t('updates.new') : 'NEW';
 
         noteDiv.innerHTML = `
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-                        <h4 style="margin: 0; color: ${isNewest ? '#00c6ff' : 'white'}; font-family: sans-serif; font-size: 16px;">
-                            ${escapeHTML(note.title)} ${badge}
-                        </h4>
-                        <span style="color: #777; font-size: 11px; font-family: monospace;">v${escapeHTML(note.version)}</span>
+                    <div class="pn-head">
+                        <h4 class="pn-title">${escapeHTML(title)}${isNewest ? ` <span class="pn-new">${escapeHTML(newLabel)}</span>` : ''}</h4>
+                        <span class="pn-version">v${escapeHTML(version)}</span>
                     </div>
-                    <div style="color: #aaa; font-size: 10px; margin-bottom: 10px;">📅 ${dateString}</div>
-                    <div style="color: #ddd; font-size: 13px; line-height: 1.5; font-family: sans-serif; white-space: pre-wrap;">${escapeHTML(note.description)}</div>
+                    <div class="pn-date">${escapeHTML(dateString)}</div>
+                    <div class="pn-desc">${escapeHTML(description)}</div>
                 `;
 
         updatesListContainer.appendChild(noteDiv);
@@ -69,10 +76,14 @@ const profileModal = document.getElementById('profile-modal');
 const closeProfile = document.getElementById('close-profile');
 // --- CONECTADO AL CANVAS CLÁSICO GIGANTE ---
 const profileCanvas = document.getElementById('profile-canvas');
-const prCtx = profileCanvas.getContext('2d');
+let prCtx = (window.AargonRenderer && window.AargonRenderer.isPixi)
+    ? null
+    : profileCanvas.getContext('2d');
 // small head badge drawn next to the player name
 const profileHeadCanvas = document.getElementById('profile-head-canvas');
-const prHeadCtx = profileHeadCanvas ? profileHeadCanvas.getContext('2d') : null;
+let prHeadCtx = (window.AargonRenderer && window.AargonRenderer.isPixi)
+    ? null
+    : (profileHeadCanvas ? profileHeadCanvas.getContext('2d') : null);
 const profileCardEl = document.querySelector('#profile-modal .profile-card');
 const profileHeaderEl = document.querySelector('#profile-modal .profile-header');
 
@@ -155,6 +166,9 @@ if (profileSelfBagBtn) {
             profileModal.style.display = 'none';
         }
         isProfileOpen = false;
+        if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeProfile) {
+            window.AargonPixiPreviews.disposeProfile();
+        }
         const b = document.getElementById('app-inventory');
         if (b) b.click();
     });
@@ -285,6 +299,11 @@ function renderProfileUI(targetPlayer, targetId) {
             eloDisplay.style.display = 'none';
         }
     }
+
+    // Rank line in the stats block: name comes from the Mongo ranks table
+    // (window.RANKS), matched by the player's elo.
+    const rankNameEl = document.getElementById('profile-rank-name');
+    if (rankNameEl) rankNameEl.textContent = (rank && rank.name) ? rank.name : '—';
 
     // Clan Tag & Logo
     const tagContainer = document.getElementById('profile-squad-tag-container');
@@ -465,6 +484,14 @@ function renderProfileUI(targetPlayer, targetId) {
         }
     }
 
+    // self only: show the Customize button; apply the saved look for everyone
+    const customizeBtn = document.getElementById('profile-customize-btn');
+    if (customizeBtn) customizeBtn.style.display = (targetId === 'self') ? 'flex' : 'none';
+    if (targetId !== 'self' && typeof window.closeProfileCustomize === 'function') window.closeProfileCustomize();
+    if (typeof window.applyProfileCustomization === 'function') {
+        window.applyProfileCustomization(targetPlayer.customization || targetPlayer.profileCustomization || {});
+    }
+
     drawProfileAnimation();
 }
 
@@ -549,16 +576,31 @@ window.updateProfileModalWithData = function (profile, targetId) {
 closeProfile.addEventListener('click', () => {
     isProfileOpen = false;
     profileModal.style.display = 'none';
+    if (typeof window.closeProfileCustomize === 'function') window.closeProfileCustomize();
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeProfile) {
+        window.AargonPixiPreviews.disposeProfile();
+    }
 
     if (lastProfileSource === 'friends') {
         document.getElementById('friends-modal').style.display = 'flex';
         lastProfileSource = 'game';
     } else if (lastProfileSource === 'squad') {
         document.getElementById('my-squad-modal').style.display = 'flex';
+        const _cm1 = document.getElementById('clan-members-modal');
+        if (_cm1) _cm1.style.display = 'none';
+        lastProfileSource = 'game';
+    } else if (lastProfileSource === 'clan_members') {
+        document.getElementById('clan-members-modal').style.display = 'flex';
         lastProfileSource = 'game';
     } else if (lastProfileSource === 'squad_member') {
-        // 🛑 EL FIX: Si veníamos de editar a un miembro, abrimos AMBAS ventanas
-        document.getElementById('my-squad-modal').style.display = 'flex'; // Fondo
+        // Back from the profile: show only the inspector. If it was opened
+        // from the members grid, keep that grid hidden until the inspector
+        // closes (its close handler restores the grid).
+        if (!window._smOpenedFromClanMembers) {
+            document.getElementById('my-squad-modal').style.display = 'flex';
+        }
+        const _cm3 = document.getElementById('clan-members-modal');
+        if (_cm3) _cm3.style.display = 'none';
         document.getElementById('squad-member-modal').style.display = 'flex'; // Frente
         lastProfileSource = 'game'; // Reseteamos
     }
@@ -568,6 +610,11 @@ profileOptionsBtn.addEventListener('click', () => {
     editNameInput.value = player.username;
     openWardrobe();
     profileModal.style.display = 'none'; // 🛑 HIDE PROFILE MODAL
+    // The profile is hidden behind the wardrobe menu; free its contexts and
+    // let drawProfilePreview re-create them when the profile is shown again.
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeProfile) {
+        window.AargonPixiPreviews.disposeProfile();
+    }
     optionsModal.style.display = 'flex';
 });
 
@@ -636,20 +683,10 @@ const opTabContents = document.querySelectorAll('.op-tab-content');
 
 opTabBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-        // Apagar todas
-        opTabBtns.forEach(b => {
-            b.style.background = 'transparent';
-            b.style.borderBottomColor = 'transparent';
-            b.style.color = '#aaa';
-            b.style.fontWeight = 'normal';
-        });
+        opTabBtns.forEach(b => b.classList.remove('active'));
         opTabContents.forEach(c => c.style.display = 'none');
 
-        // Encender la presionada
-        btn.style.background = 'rgba(255,255,255,0.1)';
-        btn.style.borderBottomColor = '#3498db'; // Color activo
-        btn.style.color = 'white';
-        btn.style.fontWeight = 'bold';
+        btn.classList.add('active');
 
         const targetId = btn.getAttribute('data-target');
         document.getElementById(targetId).style.display = 'block';
@@ -701,6 +738,12 @@ closeOptionsModal.addEventListener('click', () => {
 
     // Ocultamos la ventana
     optionsModal.style.display = 'none';
+
+    // The wardrobe previews own 3 WebGL contexts; release them on close.
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.disposeWardrobe) {
+        window.AargonPixiPreviews.disposeWardrobe();
+    }
+
     // 🛑 RETURN TO PROFILE MODAL
     if (isProfileOpen) {
         profileModal.style.display = 'flex';
@@ -709,6 +752,16 @@ closeOptionsModal.addEventListener('click', () => {
 
 // 3. The Isolated Walking Animation for the UI (CON ROPA Y SOMBRERO DINÁMICO)
 function drawProfileAnimation() {
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.drawProfile) {
+        const handled = window.AargonPixiPreviews.drawProfile();
+        if (handled || !window.AargonPixiPreviews.profileFailed) {
+            if (isProfileOpen) requestAnimationFrame(drawProfileAnimation);
+            return;
+        }
+    }
+
+    if (!prCtx && profileCanvas) prCtx = profileCanvas.getContext('2d');
+    if (!prCtx) return;
     prCtx.clearRect(0, 0, profileCanvas.width, profileCanvas.height);
     prCtx.imageSmoothingEnabled = false;
 
@@ -738,6 +791,8 @@ function drawProfileAnimation() {
     const pFrameW = FRAME_WIDTH;
     const pFrameH = FRAME_HEIGHT;
 
+    // Fixed zoom: the canvas may shrink to crop empty margin, but the avatar
+    // itself must keep the same on-screen size.
     const drawScale = 4.5;
     const drawW = pFrameW * drawScale;
     const drawH = pFrameH * drawScale;
@@ -808,8 +863,8 @@ function drawProfileAnimation() {
 
             // publish the header strip's real height so the divider and the
             // three body columns sit right underneath it. Clamped to a 56px
-            // floor so the action slots land at the same height whether or
-            // not the rank badge is present (own profile has no rank badge).
+            // floor so the title strip keeps its height whether or not the
+            // rank badge is present (own profile has no rank badge).
             if (profileCardEl) {
                 const measured = (profileHeaderEl && profileHeaderEl.offsetHeight) || ch;
                 const headerH = Math.max(56, measured);
@@ -864,6 +919,200 @@ let ownedHats = []; // 🎩 NUEVO
 let currentHeadIdx = 0;
 let currentBodyIdx = 0;
 let currentHatIdx = 0;
+let activeWardrobeCat = 'hat';
+
+function wardrobeItemsFor(cat) {
+    if (cat === 'head') return ownedHeads;
+    if (cat === 'body') return ownedBodies;
+    return ownedHats;
+}
+
+function wardrobeCurrentIndex(cat) {
+    if (cat === 'head') return currentHeadIdx;
+    if (cat === 'body') return currentBodyIdx;
+    return currentHatIdx;
+}
+
+let wardrobeHatFolderImg = null;
+function getWardrobeHatFolderImage() {
+    if (!wardrobeHatFolderImg) {
+        wardrobeHatFolderImg = new Image();
+        wardrobeHatFolderImg.src = 'items/players/hat/cap.png';
+    }
+    return wardrobeHatFolderImg;
+}
+
+function getWardrobeIcon(itemId, cat, size = 64, spriteOverride = null) {
+    if (!itemId || itemId === 'none') return null;
+
+    let sprite = spriteOverride || null;
+    if (!sprite) {
+        try {
+            if (typeof getItemSprite === 'function') sprite = getItemSprite(itemId, false);
+        } catch (e) { }
+    }
+    if (!sprite) {
+        const sprites = window.loadedItemSprites || {};
+        sprite = sprites[itemId]
+            || (cat === 'head' ? window.headImg : null)
+            || (cat === 'body' ? window.bodyImg : null);
+    }
+    if (!sprite && cat === 'hat') sprite = getWardrobeHatFolderImage();
+    if (!sprite) return null;
+
+    const usePixiIcon = !!window.AargonPixiIcons;
+    const canvas = document.createElement(usePixiIcon ? 'img' : 'canvas');
+    canvas.width = size;
+    canvas.height = size;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.objectFit = 'contain';
+    canvas.style.imageRendering = 'pixelated';
+    const ctx = usePixiIcon ? null : canvas.getContext('2d');
+
+    const draw = () => {
+        const nw = sprite.naturalWidth || sprite.width;
+        const nh = sprite.naturalHeight || sprite.height;
+        if (!nw || !nh) return;
+
+        let sw = nw;
+        let sh = nh;
+        if (cat === 'head' || cat === 'hat') {
+            sw = Math.min(48, nw);
+            sh = nh / 4;
+        } else if (cat === 'body') {
+            sw = Math.min(48, nw);
+            sh = Math.min(64, nh);
+        }
+
+        // Tight crop around the first frame's visible pixels (same as the inventory icons)
+        let box = { x: 0, y: 0, w: sw, h: sh };
+        if (typeof headTightBox === 'function') {
+            box = headTightBox(sprite, 0, sw, sh);
+        }
+        const srcW = box.w || sw;
+        const srcH = box.h || sh;
+        const padding = 4;
+        const scale = Math.min((size - padding * 2) / srcW, (size - padding * 2) / srcH);
+        const dw = srcW * scale;
+        const dh = srcH * scale;
+        const spec = {
+            img: sprite,
+            sx: box.x, sy: box.y, sw: srcW, sh: srcH,
+            targetW: size, targetH: size,
+            x: (size - dw) / 2,
+            y: (size - dh) / 2,
+            w: dw, h: dh
+        };
+
+        if (usePixiIcon) {
+            window.AargonPixiIcons.setImg(canvas, spec, true);
+            return;
+        }
+
+        ctx.clearRect(0, 0, size, size);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(sprite, box.x, box.y, srcW, srcH, spec.x, spec.y, dw, dh);
+    };
+
+    if (sprite.complete && (sprite.naturalWidth || sprite.width)) {
+        draw();
+        setTimeout(draw, 0);
+    } else {
+        sprite.addEventListener('load', draw, { once: true });
+    }
+    return canvas;
+}
+
+function wardrobeCatLabel(cat) {
+    if (cat === 'head') return (typeof t === 'function') ? t('wardrobe.heads') : 'Cabezas';
+    if (cat === 'body') return (typeof t === 'function') ? t('wardrobe.bodies') : 'Cuerpos';
+    return (typeof t === 'function') ? t('wardrobe.hats') : 'Sombreros';
+}
+
+function renderWardrobe() {
+    const list = document.getElementById('wardrobe-items-list');
+    if (!list) return;
+
+    document.querySelectorAll('.wardrobe-cat-btn').forEach((btn) => {
+        const cat = btn.getAttribute('data-cat') || 'hat';
+        const label = wardrobeCatLabel(cat);
+        btn.classList.toggle('active', cat === activeWardrobeCat);
+        btn.title = label;
+
+        const representative = cat === 'head'
+            ? ownedHeads[0]
+            : (cat === 'body' ? ownedBodies[0] : ownedHats.find((id) => id !== 'none'));
+        const catIcon = cat === 'hat'
+            ? getWardrobeIcon('hat_folder', 'hat', 46, getWardrobeHatFolderImage())
+            : (representative ? getWardrobeIcon(representative, cat, 46) : null);
+
+        btn.innerHTML = '';
+        if (catIcon) {
+            btn.classList.remove('is-text');
+            btn.appendChild(catIcon);
+        } else {
+            btn.classList.add('is-text');
+            btn.textContent = label;
+        }
+    });
+
+    const items = wardrobeItemsFor(activeWardrobeCat);
+    const currentIdx = wardrobeCurrentIndex(activeWardrobeCat);
+    const catalog = window.MASTER_CATALOG || {};
+
+    list.innerHTML = '';
+    items.forEach((itemId, idx) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'wardrobe-item' + (idx === currentIdx ? ' active' : '');
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'wardrobe-item-icon';
+        if (itemId === 'none') {
+            iconWrap.classList.add('is-empty-label');
+            iconWrap.textContent = (typeof t === 'function') ? t('wardrobe.empty') : 'Vacío';
+        } else {
+            const icon = getWardrobeIcon(itemId, activeWardrobeCat);
+            if (icon) iconWrap.appendChild(icon);
+            else iconWrap.textContent = '?';
+        }
+
+        const label = (itemId === 'none')
+            ? ((typeof t === 'function') ? t('wardrobe.empty') : 'Vacío')
+            : ((catalog[itemId] && catalog[itemId].name) ? catalog[itemId].name : itemId);
+        card.title = label;
+        card.setAttribute('aria-label', label);
+
+        card.appendChild(iconWrap);
+        card.onclick = () => {
+            if (activeWardrobeCat === 'head') currentHeadIdx = idx;
+            else if (activeWardrobeCat === 'body') currentBodyIdx = idx;
+            else currentHatIdx = idx;
+            updateWardrobePreview();
+            renderWardrobe();
+        };
+        list.appendChild(card);
+    });
+}
+
+document.querySelectorAll('.wardrobe-cat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        activeWardrobeCat = btn.getAttribute('data-cat') || 'hat';
+        renderWardrobe();
+        updateWardrobePreview();
+    });
+});
+
+const wardrobeCatListEl = document.getElementById('wardrobe-cat-list');
+const wardrobeCatUpEl = document.getElementById('wardrobe-cat-up');
+const wardrobeCatDownEl = document.getElementById('wardrobe-cat-down');
+if (wardrobeCatUpEl && wardrobeCatListEl) {
+    wardrobeCatUpEl.addEventListener('click', () => wardrobeCatListEl.scrollBy({ top: -156, behavior: 'smooth' }));
+}
+if (wardrobeCatDownEl && wardrobeCatListEl) {
+    wardrobeCatDownEl.addEventListener('click', () => wardrobeCatListEl.scrollBy({ top: 156, behavior: 'smooth' }));
+}
 
 function openWardrobe() {
     ownedHeads = ['head_default'];
@@ -890,21 +1139,18 @@ function openWardrobe() {
     currentBodyIdx = Math.max(0, ownedBodies.indexOf(player.equipped.body));
     currentHatIdx = Math.max(0, ownedHats.indexOf(player.equipped.hat));
 
+    renderWardrobe();
     updateWardrobePreview();
 }
 
-function updateWardrobePreview() {
-    const headId = ownedHeads[currentHeadIdx];
-    const bodyId = ownedBodies[currentBodyIdx];
-    const hatId = ownedHats[currentHatIdx];
-
-    const safeCatalog = window.MASTER_CATALOG || {};
-    //document.getElementById('head-name-display').innerText = safeCatalog[headId]?.name || "Cabeza";
-    //document.getElementById('body-name-display').innerText = safeCatalog[bodyId]?.name || "Cuerpo";
-    //document.getElementById('hat-name-display').innerText = safeCatalog[hatId]?.name || "Sin Sombrero";
-
-    const canvas = document.getElementById('wardrobe-preview-canvas');
+function drawWardrobePreviewCanvas(canvas, headId, bodyId, hatId, dir = 0) {
     if (!canvas) return;
+
+    if (window.AargonPixiPreviews && window.AargonPixiPreviews.drawWardrobe) {
+        if (window.AargonPixiPreviews.drawWardrobe(canvas, headId, bodyId, hatId, dir)) return;
+        if (!window.AargonPixiPreviews.wardrobeFailed(canvas)) return; // wait for Pixi init
+    }
+
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = false;
@@ -912,37 +1158,58 @@ function updateWardrobePreview() {
     const safeSprites = window.loadedItemSprites || {};
     const bImg = safeSprites[bodyId] || window.bodyImg;
     const hImg = safeSprites[headId] || window.headImg;
-    const hatImg = safeSprites[hatId]; // 🎩
+    const hatImg = safeSprites[hatId];
 
     const frameW = 48; const frameH = 64;
-    const zoom = 2;
+    const zoom = Math.max(1, Math.min(canvas.width / frameW, canvas.height / frameH));
     const drawX = (canvas.width - (frameW * zoom)) / 2;
-    const drawY = (canvas.height - (frameH * zoom)) / 2 + 10;
+    const drawY = (canvas.height - (frameH * zoom)) / 2;
+    const direction = Math.max(0, Math.min(3, dir | 0));
 
-    if (bImg && bImg.complete && bImg.naturalWidth > 0) ctx.drawImage(bImg, 0, 0, frameW, frameH, drawX, drawY, frameW * zoom, frameH * zoom);
-    if (hImg && hImg.complete && hImg.naturalWidth > 0) ctx.drawImage(hImg, 0, 0, frameW, frameH, drawX, drawY, frameW * zoom, frameH * zoom);
+    if (bImg && bImg.complete && bImg.naturalWidth > 0) {
+        ctx.drawImage(bImg, 0, direction * frameH, frameW, frameH, drawX, drawY, frameW * zoom, frameH * zoom);
+    }
+    if (hImg && hImg.complete && hImg.naturalWidth > 0) {
+        const headFrameH = hImg.height / 4;
+        ctx.drawImage(hImg, 0, direction * headFrameH, frameW, headFrameH, drawX, drawY, frameW * zoom, headFrameH * zoom);
+    }
 
-    // 🎩 Dibujar Sombrero en el Carrusel (Fila 0 = Hacia abajo)
     if (hatImg && hatImg.complete && hatImg.naturalWidth > 0) {
         const hHeight = hatImg.height / 4;
-        ctx.drawImage(hatImg, 0, 0, frameW, hHeight, drawX, drawY, frameW * zoom, hHeight * zoom);
+        ctx.drawImage(hatImg, 0, direction * hHeight, frameW, hHeight, drawX, drawY, frameW * zoom, hHeight * zoom);
     }
 }
 
-document.getElementById('head-prev').onclick = () => { currentHeadIdx = (currentHeadIdx - 1 + ownedHeads.length) % ownedHeads.length; updateWardrobePreview(); };
-document.getElementById('head-next').onclick = () => { currentHeadIdx = (currentHeadIdx + 1) % ownedHeads.length; updateWardrobePreview(); };
-document.getElementById('body-prev').onclick = () => { currentBodyIdx = (currentBodyIdx - 1 + ownedBodies.length) % ownedBodies.length; updateWardrobePreview(); };
-document.getElementById('body-next').onclick = () => { currentBodyIdx = (currentBodyIdx + 1) % ownedBodies.length; updateWardrobePreview(); };
+function updateWardrobePreview() {
+    const cat = activeWardrobeCat;
+    const items = wardrobeItemsFor(cat);
+    const idx = wardrobeCurrentIndex(cat);
+    const count = items.length || 1;
+    const prevIdx = (idx - 1 + count) % count;
+    const nextIdx = (idx + 1) % count;
 
-// 🎩 Botones del sombrero
-document.getElementById('hat-prev').onclick = () => { currentHatIdx = (currentHatIdx - 1 + ownedHats.length) % ownedHats.length; updateWardrobePreview(); };
-document.getElementById('hat-next').onclick = () => { currentHatIdx = (currentHatIdx + 1) % ownedHats.length; updateWardrobePreview(); };
+    const equippedFor = (itemIdx) => ({
+        head: cat === 'head' ? (ownedHeads[itemIdx] || ownedHeads[currentHeadIdx]) : ownedHeads[currentHeadIdx],
+        body: cat === 'body' ? (ownedBodies[itemIdx] || ownedBodies[currentBodyIdx]) : ownedBodies[currentBodyIdx],
+        hat: cat === 'hat' ? (ownedHats[itemIdx] || ownedHats[currentHatIdx]) : ownedHats[currentHatIdx]
+    });
 
-// Conectar botones del Carrusel
-document.getElementById('head-prev').onclick = () => { currentHeadIdx = (currentHeadIdx - 1 + ownedHeads.length) % ownedHeads.length; updateWardrobePreview(); };
-document.getElementById('head-next').onclick = () => { currentHeadIdx = (currentHeadIdx + 1) % ownedHeads.length; updateWardrobePreview(); };
-document.getElementById('body-prev').onclick = () => { currentBodyIdx = (currentBodyIdx - 1 + ownedBodies.length) % ownedBodies.length; updateWardrobePreview(); };
-document.getElementById('body-next').onclick = () => { currentBodyIdx = (currentBodyIdx + 1) % ownedBodies.length; updateWardrobePreview(); };
+    const current = equippedFor(idx);
+    drawWardrobePreviewCanvas(document.getElementById('wardrobe-preview-canvas'), current.head, current.body, current.hat, 0);
+
+    const prevSlot = document.getElementById('wardrobe-preview-prev');
+    const nextSlot = document.getElementById('wardrobe-preview-next');
+    if (prevSlot && nextSlot) {
+        // Always show the three stacked avatars: previous / current / next.
+        // With a single item, both sides repeat the current look facing left/right.
+        const prev = equippedFor(prevIdx);
+        const next = equippedFor(nextIdx);
+        prevSlot.style.display = 'flex';
+        nextSlot.style.display = 'flex';
+        drawWardrobePreviewCanvas(document.getElementById('wardrobe-preview-prev-canvas'), prev.head, prev.body, prev.hat, 1);
+        drawWardrobePreviewCanvas(document.getElementById('wardrobe-preview-next-canvas'), next.head, next.body, next.hat, 2);
+    }
+}
 
 // CERRAR INBOX
 closeInboxModal.addEventListener('click', () => {
@@ -977,10 +1244,10 @@ function openPMModal(targetAccountId, fallbackName) {
 
     const pmHeaderAvatar = document.getElementById('pm-header-avatar');
     // Ponemos un cuadrito gris cargando mientras esperamos al servidor
-    pmHeaderAvatar.innerHTML = '<div style="width:36px; height:36px; background:rgba(0,0,0,0.5);"></div>';
+    pmHeaderAvatar.innerHTML = '<div style="width:44px; height:44px; background:transparent;"></div>';
 
     pmModal.style.display = 'flex';
-    pmHistoryContainer.innerHTML = '<div style="text-align:center; color:#777; font-size: 12px; margin-top:20px;">Cargando mensajes...</div>';
+    pmHistoryContainer.innerHTML = `<div class="island-empty">${(typeof t === 'function') ? t('island.loadingMessages') : 'Cargando mensajes...'}</div>`;
 
     // Pedimos el historial usando el ID
     ws.send(MessagePack.encode({ type: 'get_pm_history', targetAccountId: targetAccountId }));
@@ -1003,31 +1270,29 @@ pmInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendPM(); }
 // =========================================================
 function createPlayerCard(playerData, onClickCallback, inboxData = null) {
     const isAdmin = (playerData.role === 'admin');
-    const rowBg = isAdmin ? "rgba(231, 76, 60, 0.15)" : "rgba(255,255,255,0.05)";
-    const rowBorder = isAdmin ? "1px solid #e74c3c" : "1px solid rgba(255,255,255,0.1)";
-    const nameColor = isAdmin ? "#e74c3c" : "#f1c40f";
-    const adminBadge = isAdmin ? `<span style="background: #e74c3c; color: white; font-size: 9px; padding: 2px 5px; border-radius: 4px; font-weight: bold; margin-left: 6px; box-shadow: 0 0 5px rgba(231,76,60,0.5);">ADMIN</span>` : "";
+    // Admin = gold-tinted card only (no badge)
+    const rowBg = isAdmin ? "rgba(241, 196, 15, 0.18)" : "rgba(255,255,255,0.05)";
+    const nameColor = isAdmin ? "#f1c40f" : "#ffffff";
+    const adminBadge = "";
 
     const row = document.createElement('div');
-    row.style.padding = "10px";
+    row.style.padding = "5px";
     row.style.background = rowBg;
-    row.style.borderRadius = "10px";
-    row.style.border = rowBorder;
+    row.style.borderRadius = "5px";
     row.style.cursor = "pointer";
     row.style.display = "flex";
     row.style.alignItems = "center";
-    row.style.gap = "12px";
     row.style.transition = "0.2s";
+    if (isAdmin) row.style.boxShadow = "0 0 12px rgba(241, 196, 15, 0.18)";
 
     row.onmouseenter = () => row.style.transform = "scale(1.02)";
     row.onmouseleave = () => row.style.transform = "scale(1)";
 
+    const AVATAR_SIZE = 36;
     const avatarDiv = document.createElement('div');
-    avatarDiv.style.width = "40px"; avatarDiv.style.height = "40px";
-    avatarDiv.style.borderRadius = "10px";
-    avatarDiv.style.overflow = "hidden";
-    avatarDiv.style.background = "rgba(0,0,0,0.3)";
+    avatarDiv.style.width = AVATAR_SIZE + "px"; avatarDiv.style.height = AVATAR_SIZE + "px";
     avatarDiv.style.flexShrink = "0";
+    avatarDiv.style.position = "relative";
 
     // 🛑 EL FIX DE LA CABEZA: Buscar de forma segura en cualquier formato
     const headToDraw = (playerData.equipped && playerData.equipped.head)
@@ -1037,42 +1302,102 @@ function createPlayerCard(playerData, onClickCallback, inboxData = null) {
     const safeSprites = window.loadedItemSprites || {};
     const headImgForAvatar = safeSprites[headToDraw] || window.headImg;
 
-    const aCanvas = document.createElement('canvas');
-    aCanvas.width = 40; aCanvas.height = 40;
-    const aCtx = aCanvas.getContext('2d');
-    aCtx.imageSmoothingEnabled = false;
+    const usePixiAvatar = !!window.AargonPixiIcons;
+    const aEl = document.createElement(usePixiAvatar ? 'img' : 'canvas');
+    aEl.width = AVATAR_SIZE;
+    aEl.height = AVATAR_SIZE;
+    if (usePixiAvatar) {
+        aEl.style.width = AVATAR_SIZE + 'px';
+        aEl.style.height = AVATAR_SIZE + 'px';
+        aEl.style.imageRendering = 'pixelated';
+    }
+    const aCtx = usePixiAvatar ? null : aEl.getContext('2d');
+    if (aCtx) aCtx.imageSmoothingEnabled = false;
 
     if (headImgForAvatar && headImgForAvatar.complete) {
         const hH = headImgForAvatar.height / 4;
-        const zoom = 40 / 30;
         setTimeout(() => {
-            aCtx.drawImage(headImgForAvatar, 0, 0, 48, hH, (40 - (48 * zoom)) / 2, (40 - (hH * zoom)) / 2 + (4 * zoom), 48 * zoom, hH * zoom);
+            // crop to the head's real pixels so the card has no empty bands
+            const box = (typeof headTightBox === 'function') ? headTightBox(headImgForAvatar, 0, 48, hH) : null;
+            let spec;
+            if (box && box.tight) {
+                // continuous scale: every head fills the same long side,
+                // no more size jumps from integer rounding
+                const scale = AVATAR_SIZE / Math.max(box.w, box.h);
+                const dw = box.w * scale;
+                const dh = box.h * scale;
+                spec = {
+                    img: headImgForAvatar,
+                    sx: box.x, sy: box.y, sw: box.w, sh: box.h,
+                    targetW: AVATAR_SIZE, targetH: AVATAR_SIZE,
+                    x: (AVATAR_SIZE - dw) / 2, y: (AVATAR_SIZE - dh) / 2,
+                    w: dw, h: dh
+                };
+            } else {
+                const zoom = AVATAR_SIZE / 30;
+                spec = {
+                    img: headImgForAvatar,
+                    sx: 0, sy: 0, sw: 48, sh: hH,
+                    targetW: AVATAR_SIZE, targetH: AVATAR_SIZE,
+                    x: (AVATAR_SIZE - 48 * zoom) / 2,
+                    y: (AVATAR_SIZE - hH * zoom) / 2 + (4 * zoom),
+                    w: 48 * zoom, h: hH * zoom
+                };
+            }
+
+            if (usePixiAvatar) {
+                window.AargonPixiIcons.setImg(aEl, spec, true);
+            } else {
+                aCtx.clearRect(0, 0, AVATAR_SIZE, AVATAR_SIZE);
+                if (box && box.tight) {
+                    aCtx.drawImage(headImgForAvatar, spec.sx, spec.sy, spec.sw, spec.sh,
+                        spec.x, spec.y, spec.w, spec.h);
+                } else {
+                    aCtx.drawImage(headImgForAvatar, 0, 0, 48, hH,
+                        spec.x, spec.y, spec.w, spec.h);
+                }
+            }
         }, 10);
     }
-    avatarDiv.appendChild(aCanvas);
+    avatarDiv.appendChild(aEl);
+
+    // online/offline dot, bottom-right of the head crop
+    if (!inboxData) {
+        const dot = document.createElement('img');
+        dot.src = playerData.isOnline ? 'items/icons/green_circle.png' : 'items/icons/grey_circle.png';
+        dot.alt = '';
+        dot.style.position = 'absolute';
+        dot.style.left = '80%';
+        dot.style.bottom = '-1px';
+        dot.style.transform = 'translateX(-50%)';
+        dot.style.width = '12px';
+        dot.style.height = '12px';
+        dot.style.imageRendering = 'pixelated';
+        avatarDiv.appendChild(dot);
+    }
 
     const textDiv = document.createElement('div');
-    textDiv.style.flex = "1"; textDiv.style.display = "flex"; textDiv.style.flexDirection = "column";
+    textDiv.style.flex = "1";
+    textDiv.style.minWidth = "0";
+    textDiv.style.display = "flex";
+    textDiv.style.flexDirection = "column";
 
     if (inboxData) {
         textDiv.style.overflow = "hidden";
         textDiv.innerHTML = `
                     <div style="display: flex; justify-content: space-between;">
-                        <span style="color: ${nameColor}; font-weight: bold; font-family: sans-serif; font-size: 15px;">${escapeHTML(playerData.username)} ${adminBadge}</span>
-                        <span style="color: #777; font-family: sans-serif; font-size: 11px;">${formatPMTime(inboxData.time)}</span>
+                        <span class="player-card-name" style="color: ${nameColor}; font-weight: bold; font-family: sans-serif; font-size: 13px;">${escapeHTML(playerData.username)}</span>
+                        ${adminBadge}
+                        <span style="color: #777; font-family: sans-serif; font-size: 11px; flex-shrink: 0; margin-left: 6px;">${formatPMTime(inboxData.time)}</span>
                     </div>
-                    <span style="color: #aaa; font-family: sans-serif; font-size: 13px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(inboxData.lastMessage)}</span>
+                    <span style="color: #aaa; font-family: sans-serif; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(inboxData.lastMessage)}</span>
                 `;
     } else {
-        const statusHtml = playerData.isOnline
-            ? `<span style="color: #2ecc71; font-size: 11px;">● ${(typeof t === 'function') ? t('friends.online') : 'Online'}</span>`
-            : `<span style="color: #777; font-size: 11px;">○ ${(typeof t === 'function') ? t('friends.offline') : 'Offline'}</span>`;
         textDiv.innerHTML = `
-                    <div style="display: flex; align-items: center;">
-                        <span style="color: ${nameColor}; font-weight: bold; font-family: sans-serif; font-size: 15px;">${escapeHTML(playerData.username)}</span>
+                    <div style="display: flex; align-items: center; min-width: 0;">
+                        <span class="player-card-name" style="color: ${nameColor}; font-weight: bold; font-family: sans-serif; font-size: 13px;">${escapeHTML(playerData.username)}</span>
                         ${adminBadge}
                     </div>
-                    <div style="margin-top: 4px; font-family: sans-serif;">${statusHtml}</div>
                 `;
     }
 
@@ -1087,7 +1412,7 @@ function createPlayerCard(playerData, onClickCallback, inboxData = null) {
 function renderInbox(inboxData) {
     inboxListContainer.innerHTML = "";
     if (inboxData.length === 0) {
-        inboxListContainer.innerHTML = '<div style="text-align:center; color:#777; font-size: 14px; margin-top:20px;">No tienes mensajes activos.</div>';
+        inboxListContainer.innerHTML = `<div class="island-empty">${(typeof t === 'function') ? t('island.noMessages') : 'No tienes mensajes activos.'}</div>`;
         return;
     }
 
@@ -1106,12 +1431,6 @@ function renderInbox(inboxData) {
 
 // --- HELPERS PARA AVATARES (AHORA USA CABEZAS DINÁMICAS) ---
 function createAvatarCanvas(size = 36, targetAccountId = null) {
-    const tCanvas = document.createElement('canvas');
-    tCanvas.width = size;
-    tCanvas.height = size;
-    const tCtx = tCanvas.getContext('2d');
-    tCtx.imageSmoothingEnabled = false;
-
     // 1. Buscar qué cabeza tiene equipada el jugador
     let headId = 'head_default';
     if (targetAccountId === player.accountId) {
@@ -1128,21 +1447,47 @@ function createAvatarCanvas(size = 36, targetAccountId = null) {
     // 2. Cargar la imagen del catálogo
     const safeSprites = window.loadedItemSprites || {};
     const dHead = safeSprites[headId] || headImg;
+    const frameW = FRAME_WIDTH;
+    const headFrameH = dHead && dHead.height ? dHead.height / 4 : 0;
+    const zoom = size / 30;
+    const drawW = frameW * zoom;
+    const drawH = headFrameH * zoom;
+    const spec = {
+        img: dHead,
+        sx: 0, sy: 0, sw: frameW, sh: headFrameH,
+        targetW: size, targetH: size,
+        x: (size - drawW) / 2,
+        y: (size - drawH) / 2 + (4 * zoom),
+        w: drawW, h: drawH
+    };
 
-    // 3. Dibujar la cabeza centrada
+    if (window.AargonPixiIcons) {
+        const img = document.createElement('img');
+        img.width = size;
+        img.height = size;
+        img.style.width = size + 'px';
+        img.style.height = size + 'px';
+        img.style.imageRendering = 'pixelated';
+
+        if (dHead && dHead.complete && dHead.naturalWidth > 0) {
+            window.AargonPixiIcons.setImg(img, spec, true);
+        } else if (dHead) {
+            dHead.addEventListener('load', () => window.AargonPixiIcons.setImg(img, spec, true), { once: true });
+        }
+        return img;
+    }
+
+    const tCanvas = document.createElement('canvas');
+    tCanvas.width = size;
+    tCanvas.height = size;
+    const tCtx = tCanvas.getContext('2d');
+    tCtx.imageSmoothingEnabled = false;
+
     if (dHead && dHead.complete && dHead.naturalWidth > 0) {
-        const frameW = FRAME_WIDTH;
-        const headFrameH = dHead.height / 4;
-        const zoom = size / 30; // Escala dinámica según el tamaño de la burbuja
-
-        const drawW = frameW * zoom;
-        const drawH = headFrameH * zoom;
-
         tCtx.drawImage(
             dHead,
             0, 0, frameW, headFrameH, // Fila 0 (Mirando al frente)
-            (size - drawW) / 2,
-            (size - drawH) / 2 + (4 * zoom), // Bajarla un poquito para centrar la cara
+            spec.x, spec.y,
             drawW, drawH
         );
     }
@@ -1160,7 +1505,7 @@ function formatPMTime(dateString) {
 function renderPMHistory(history) {
     pmHistoryContainer.innerHTML = "";
     if (history.length === 0) {
-        pmHistoryContainer.innerHTML = '<div style="text-align:center; color:#777; font-size: 12px; margin-top:20px;">No hay mensajes. ¡Di hola!</div>';
+        pmHistoryContainer.innerHTML = `<div class="island-empty">${(typeof t === 'function') ? t('island.noPMs') : 'No hay mensajes. ¡Di hola!'}</div>`;
         return;
     }
 
@@ -1179,17 +1524,18 @@ function renderPMHistory(history) {
         // --- 1. MINI AVATAR ---
         // 👇 EL FIX: Si soy yo, usa mi cabeza. Si es el otro, usa la cabeza que mandó el server.
         const headToUse = isMe ? (player.equipped?.head || 'head_default') : currentChatTargetHead;
-        const avatar = createAvatarCanvas(28, msg.senderId, headToUse);
-        avatar.style.borderRadius = "50%"; // Avatar circular para los chats
-        avatar.style.background = "rgba(0,0,0,0.3)";
+        const avatar = createAvatarCanvas(34, msg.senderId, headToUse);
+        avatar.style.borderRadius = "0";
+        avatar.style.background = "transparent";
         avatar.style.flexShrink = "0";
-        avatar.style.border = "1px solid rgba(255,255,255,0.1)";
+        avatar.style.border = "0";
 
         // --- 2. CONTENEDOR DE BURBUJA + HORA ---
         const bubbleGroup = document.createElement('div');
         bubbleGroup.style.display = "flex";
         bubbleGroup.style.flexDirection = "column";
         bubbleGroup.style.maxWidth = "75%"; // Limita el ancho del texto
+        bubbleGroup.style.minWidth = "0";
         bubbleGroup.style.alignItems = isMe ? "flex-end" : "flex-start";
 
         const bubble = document.createElement('div');
@@ -1198,15 +1544,17 @@ function renderPMHistory(history) {
         bubble.style.fontSize = "14px";
         bubble.style.lineHeight = "1.4";
         bubble.style.wordBreak = "break-word";
+        bubble.style.overflowWrap = "anywhere";
+        bubble.style.maxWidth = "100%";
 
         if (isMe) {
-            bubble.style.background = "#2ecc71";
-            bubble.style.color = "black";
-            bubble.style.borderRadius = "15px 15px 0 15px";
+            bubble.style.background = "rgba(255,255,255,0.14)";
+            bubble.style.color = "#fff";
+            bubble.style.borderRadius = "3px";
         } else {
-            bubble.style.background = "rgba(255,255,255,0.15)";
-            bubble.style.color = "white";
-            bubble.style.borderRadius = "15px 15px 15px 0";
+            bubble.style.background = "rgba(255,255,255,0.06)";
+            bubble.style.color = "#fff";
+            bubble.style.borderRadius = "3px";
         }
         bubble.innerText = msg.text;
 
@@ -1216,7 +1564,7 @@ function renderPMHistory(history) {
         timeSpan.style.color = "#777";
         timeSpan.style.marginTop = "4px";
         timeSpan.style.fontFamily = "sans-serif";
-        timeSpan.innerText = formatPMTime(msg.timestamp);
+        timeSpan.innerText = formatPMTime(msg.timestamp || Date.now());
 
         bubbleGroup.appendChild(bubble);
         bubbleGroup.appendChild(timeSpan);
@@ -1268,7 +1616,8 @@ if (closeVoicePanelBtn && squadVoicePanel) {
     closeVoicePanelBtn.addEventListener('click', () => {
         squadVoicePanel.style.opacity = '0';
         squadVoicePanel.style.transform = 'translateX(-40px)';
-        
+        if (squadChatModal) squadChatModal.classList.remove('voice-open');
+
         if (toggleVoicePanelBtn) {
             toggleVoicePanelBtn.style.transform = 'scale(1)';
             const micImg = toggleVoicePanelBtn.querySelector('img');
@@ -1292,6 +1641,7 @@ if (toggleVoicePanelBtn && squadVoicePanel) {
             squadVoicePanel.style.visibility = 'visible';
             squadVoicePanel.style.opacity = '1';
             squadVoicePanel.style.transform = 'translateX(0)';
+            if (squadChatModal) squadChatModal.classList.add('voice-open');
               
               // Request latest lobby state
               if (typeof window.ws !== 'undefined' && window.ws.readyState === WebSocket.OPEN && typeof window.MessagePack !== 'undefined') {
@@ -1306,6 +1656,7 @@ if (toggleVoicePanelBtn && squadVoicePanel) {
         } else {
             squadVoicePanel.style.opacity = '0';
             squadVoicePanel.style.transform = 'translateX(-40px)';
+            if (squadChatModal) squadChatModal.classList.remove('voice-open');
             
             toggleVoicePanelBtn.style.transform = 'scale(1)';
             toggleVoicePanelBtn.querySelector('img').style.filter = 'drop-shadow(0 0 5px rgba(52, 152, 219, 0.8))';
@@ -1329,7 +1680,20 @@ function updateSquadOnlineCount() {
     for (let id in otherPlayers) {
         if (otherPlayers[id].squad === player.squad) count++;
     }
-    if (sqChatOnlineCount) sqChatOnlineCount.innerText = `${count} Online`;
+    if (sqChatOnlineCount) sqChatOnlineCount.innerText = `${count} ${(typeof t === 'function') ? t('island.online') : 'Online'}`;
+}
+
+if (typeof window.setLang === 'function' && !window.setLang.__islandChatI18nHooked) {
+    const previousChatSetLang = window.setLang;
+    window.setLang = function () {
+        const result = previousChatSetLang.apply(this, arguments);
+        try {
+            if (player && player.squad && typeof updateSquadOnlineCount === 'function') updateSquadOnlineCount();
+            if (optionsModal && optionsModal.style.display === 'flex' && typeof renderWardrobe === 'function') renderWardrobe();
+        } catch (e) { }
+        return result;
+    };
+    window.setLang.__islandChatI18nHooked = true;
 }
 
 // Construir Burbujas (Con Avatar, Menciones y Anuncios de Sistema estilo WhatsApp)
@@ -1343,19 +1707,21 @@ function buildSquadChatBubble(msg) {
         centerRow.style.margin = "4px 0";
 
         const pill = document.createElement('div');
-        pill.style.background = "rgba(18, 22, 28, 0.78)";
-        pill.style.backdropFilter = "blur(4px)";
-        pill.style.webkitBackdropFilter = "blur(4px)";
-        pill.style.border = "1px solid rgba(255, 255, 255, 0.08)";
-        pill.style.borderRadius = "10px";
-        pill.style.padding = "2px 8px";
+        pill.style.background = "rgba(255, 255, 255, 0.06)";
+        pill.style.backdropFilter = "none";
+        pill.style.webkitBackdropFilter = "none";
+        pill.style.border = "none";
+        pill.style.borderRadius = "3px";
+        pill.style.padding = "3px 8px";
         pill.style.fontSize = "9.5px";
         pill.style.fontFamily = "sans-serif";
-        pill.style.color = "#c8d6e5";
+        pill.style.color = "#bbb";
         pill.style.textAlign = "center";
         pill.style.maxWidth = "82%";
         pill.style.lineHeight = "1.25";
-        pill.style.boxShadow = "0 1px 4px rgba(0,0,0,0.2)";
+        pill.style.boxShadow = "none";
+        pill.style.wordBreak = "break-word";
+        pill.style.overflowWrap = "anywhere";
 
         let safeText = escapeHTML(msg.text || "");
 
@@ -1392,24 +1758,54 @@ function buildSquadChatBubble(msg) {
     row.style.marginBottom = "8px";
 
     // 1. DIBUJAR EL AVATAR DE QUIEN ENVÍA
-    const avatarCanvas = document.createElement('canvas');
-    avatarCanvas.width = 28; avatarCanvas.height = 28;
-    avatarCanvas.style.borderRadius = "50%";
-    avatarCanvas.style.background = "rgba(0,0,0,0.3)";
-    avatarCanvas.style.border = "1px solid rgba(255,255,255,0.1)";
+    const usePixiPM = !!window.AargonPixiIcons;
+    const avatarCanvas = document.createElement(usePixiPM ? 'img' : 'canvas');
+    avatarCanvas.width = 34;
+    avatarCanvas.height = 34;
+    avatarCanvas.style.width = "34px";
+    avatarCanvas.style.height = "34px";
+    avatarCanvas.style.borderRadius = "0";
+    avatarCanvas.style.background = "transparent";
+    avatarCanvas.style.border = "0";
     avatarCanvas.style.flexShrink = "0";
+    if (usePixiPM) avatarCanvas.style.imageRendering = "pixelated";
 
-    const aCtx = avatarCanvas.getContext('2d');
-    aCtx.imageSmoothingEnabled = false;
+    const aCtx = usePixiPM ? null : avatarCanvas.getContext('2d');
+    if (aCtx) aCtx.imageSmoothingEnabled = false;
     const headImg = window.loadedItemSprites[msg.senderHead] || window.headImg;
 
     if (headImg && headImg.complete) {
         const hH = headImg.height / 4;
-        const zoom = 28 / 30; // Escalar al tamaño de la burbuja
+        const zoom = 34 / 30; // Escalar al tamaño de la burbuja
+        const spec = {
+            img: headImg,
+            sx: 0, sy: 0, sw: 48, sh: hH,
+            targetW: 34, targetH: 34,
+            x: (34 - 48 * zoom) / 2,
+            y: (34 - hH * zoom) / 2 + 4 * zoom,
+            w: 48 * zoom, h: hH * zoom
+        };
         setTimeout(() => {
-            aCtx.imageSmoothingEnabled = false;
-            aCtx.drawImage(headImg, 0, 0, 48, hH, (28 - 48 * zoom) / 2, (28 - hH * zoom) / 2 + 4 * zoom, 48 * zoom, hH * zoom);
+            if (usePixiPM) {
+                window.AargonPixiIcons.setImg(avatarCanvas, spec, true);
+            } else {
+                aCtx.imageSmoothingEnabled = false;
+                aCtx.drawImage(headImg, 0, 0, 48, hH, spec.x, spec.y, spec.w, spec.h);
+            }
         }, 10);
+    } else if (headImg && usePixiPM) {
+        headImg.addEventListener('load', () => {
+            const hH = headImg.height / 4;
+            const zoom = 34 / 30;
+            window.AargonPixiIcons.setImg(avatarCanvas, {
+                img: headImg,
+                sx: 0, sy: 0, sw: 48, sh: hH,
+                targetW: 34, targetH: 34,
+                x: (34 - 48 * zoom) / 2,
+                y: (34 - hH * zoom) / 2 + 4 * zoom,
+                w: 48 * zoom, h: hH * zoom
+            }, true);
+        }, { once: true });
     }
 
     // 2. PARSEAR MENCIONES (@Usuario, @everyone, @important)
@@ -1430,18 +1826,22 @@ function buildSquadChatBubble(msg) {
     bubbleGroup.style.display = "flex";
     bubbleGroup.style.flexDirection = "column";
     bubbleGroup.style.maxWidth = "75%";
+    bubbleGroup.style.minWidth = "0";
     bubbleGroup.style.alignItems = isMe ? "flex-end" : "flex-start";
 
     const div = document.createElement('div');
-    div.style.background = isMe ? "rgba(46, 204, 113, 0.15)" : "rgba(255,255,255,0.05)";
-    div.style.borderLeft = `3px solid ${senderColor}`;
+    div.style.background = isMe ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.06)";
+    div.style.borderLeft = "0";
     div.style.padding = "8px 10px";
-    div.style.borderRadius = isMe ? "10px 10px 0 10px" : "10px 10px 10px 0";
+    div.style.borderRadius = "3px";
     div.style.fontFamily = "sans-serif";
+    div.style.wordBreak = "break-word";
+    div.style.overflowWrap = "anywhere";
+    div.style.maxWidth = "100%";
 
     div.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 10px;">
-                    <span style="font-weight: bold; font-size: 11px; color: ${senderColor};">${escapeHTML(msg.senderName)}</span>
+                    <span style="font-weight: 700; font-size: 11px; color: #bbb;">${escapeHTML(msg.senderName)}</span>
                 </div>
                 <div style="color: white; font-size: 13px; line-height: 1.3; word-wrap: break-word;">${safeText}</div>
             `;
@@ -1474,6 +1874,14 @@ const openSquadChat = (e) => {
 
     wakeUpIsland(5000);
 
+    // Always reopen on the Squad Radio view; the voice lobby is opened with the mic button.
+    if (squadChatModal) squadChatModal.classList.remove('voice-open');
+    if (squadVoicePanel) {
+        squadVoicePanel.style.visibility = 'hidden';
+        squadVoicePanel.style.opacity = '0';
+        squadVoicePanel.style.transform = 'translateX(-40px)';
+    }
+
     unreadSquadMessages = 0;
     squadMentionType = 'none';
     squadNotifBadge.style.display = 'none';
@@ -1503,6 +1911,12 @@ if (islandSquadChatBtn) {
 if (closeSquadChatBtn) {
     closeSquadChatBtn.addEventListener('click', () => {
         squadChatModal.style.display = 'none';
+        if (squadVoicePanel) {
+            squadVoicePanel.style.visibility = 'hidden';
+            squadVoicePanel.style.opacity = '0';
+            squadVoicePanel.style.transform = 'translateX(-40px)';
+        }
+        squadChatModal.classList.remove('voice-open');
     });
 }
 
@@ -1621,29 +2035,77 @@ function showMentionDropdown(searchStr, startIndex, endIndex) {
 }
 
 
-// --- LÓGICA DE LAS PESTAÑAS DEL MODAL SOCIAL ---
-const frTabBtns = document.querySelectorAll('.fr-tab-btn');
-const frTabContents = document.querySelectorAll('.fr-tab-content');
+// --- Friends: friends list <-> global search view ---
+function setFriendsView(view) {
+    const list = document.getElementById('tab-my-friends');
+    const search = document.getElementById('tab-search-players');
+    const btn = document.getElementById('friends-search-toggle');
+    if (!list || !search) return;
 
-frTabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-        frTabBtns.forEach(b => {
-            b.style.background = 'transparent';
-            b.style.borderBottomColor = 'transparent';
-            b.style.color = '#aaa';
-            b.style.fontWeight = 'normal';
-        });
-        frTabContents.forEach(c => c.style.display = 'none');
+    const isSearch = (view === 'search');
+    list.style.display = isSearch ? 'none' : 'flex';
+    search.style.display = isSearch ? 'flex' : 'none';
 
-        btn.style.background = 'rgba(255,255,255,0.1)';
-        btn.style.borderBottomColor = '#3498db';
-        btn.style.color = 'white';
-        btn.style.fontWeight = 'bold';
+    if (btn) {
+        const key = isSearch ? 'friends.tabMy' : 'friends.tabSearch';
+        const icon = document.getElementById('friends-search-icon');
+        const label = btn.querySelector('span');
+        if (icon) icon.src = isSearch ? 'items/icons/friends.png' : 'items/icons/lupa.png';
+        if (label) label.setAttribute('data-i18n', key);
+        btn.setAttribute('data-i18n-title', key);
+        if (typeof window.applyTranslations === 'function') window.applyTranslations();
+    }
+}
+window.setFriendsView = setFriendsView;
 
-        const targetId = btn.getAttribute('data-target');
-        document.getElementById(targetId).style.display = 'flex';
+const friendsSearchToggle = document.getElementById('friends-search-toggle');
+if (friendsSearchToggle) {
+    friendsSearchToggle.addEventListener('click', () => {
+        const search = document.getElementById('tab-search-players');
+        const inSearch = search && getComputedStyle(search).display !== 'none';
+        setFriendsView(inSearch ? 'list' : 'search');
+        if (!inSearch) {
+            const input = document.getElementById('search-players-input');
+            if (input) input.focus();
+        }
     });
-});
+}
+
+// --- Friends: More Actions popover ---
+const friendsMoreBtn = document.getElementById('friends-more-btn');
+const friendsMoreMenu = document.getElementById('friends-more-menu');
+if (friendsMoreBtn && friendsMoreMenu) {
+    friendsMoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        friendsMoreMenu.style.display = friendsMoreMenu.style.display === 'block' ? 'none' : 'block';
+    });
+    document.addEventListener('click', (e) => {
+        if (friendsMoreMenu.style.display === 'block' &&
+            !friendsMoreMenu.contains(e.target) && e.target !== friendsMoreBtn) {
+            friendsMoreMenu.style.display = 'none';
+        }
+    });
+    friendsMoreMenu.querySelectorAll('[data-action]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const action = btn.dataset.action;
+            friendsMoreMenu.style.display = 'none';
+            if (action === 'add') {
+                setFriendsView('search');
+                const input = document.getElementById('search-players-input');
+                if (input) input.focus();
+            } else if (action === 'refresh') {
+                const container = document.getElementById('friends-list-container');
+                if (container) {
+                    container.innerHTML = '<div style="text-align:center; color:#777; font-size: 14px; margin-top:20px;">' +
+                        ((typeof t === 'function') ? t('friends.loading') : 'Cargando amigos...') + '</div>';
+                }
+                if (typeof ws !== 'undefined' && ws.readyState === WebSocket.OPEN) {
+                    ws.send(MessagePack.encode({ type: 'get_friends_list' }));
+                }
+            }
+        });
+    });
+}
 
 // --- LÓGICA DE LA BÚSQUEDA GLOBAL ---
 const searchPlayersInput = document.getElementById('search-players-input');
@@ -1712,7 +2174,8 @@ let offlineFriendAccountId = null; // Memoria temporal para poder enviarle PMs a
 // Abrir la app desde el Menú
 appFriends.addEventListener('click', () => {
     hideTrayForModal();
-        friendsListContainer.innerHTML = '<div style="text-align:center; color:#777; font-size: 14px; margin-top:20px;">' + ((typeof t === 'function') ? t('friends.loading') : 'Cargando amigos...') + '</div>';
+    if (typeof setFriendsView === 'function') setFriendsView('list');
+    friendsListContainer.innerHTML = '<div style="text-align:center; color:#777; font-size: 14px; margin-top:20px;">' + ((typeof t === 'function') ? t('friends.loading') : 'Cargando amigos...') + '</div>';
     friendsModal.style.display = 'flex';
 
     // Le pedimos al servidor nuestra lista fresca
@@ -1768,6 +2231,16 @@ const btnCreateSquad = document.getElementById('btn-create-squad');
 const squadCreateModal = document.getElementById('squad-create-modal');
 const closeCreateSquad = document.getElementById('close-create-squad');
 const confirmCreateSquad = document.getElementById('confirm-create-squad');
+window.setCreateSquadLabel = function (text, opts) {
+    const label = document.getElementById('confirm-create-squad-label');
+    const saveIcon = document.getElementById('create-squad-save-icon');
+    const priceIcon = document.getElementById('create-squad-price-icon');
+    if (label) label.textContent = text;
+    else if (confirmCreateSquad) confirmCreateSquad.innerText = text;
+    const isPrice = !!(opts && opts.price);
+    if (priceIcon) priceIcon.style.display = isPrice ? 'inline-block' : 'none';
+    if (saveIcon) saveIcon.style.display = isPrice ? 'none' : 'inline-block';
+};
 const newSquadNameInput = document.getElementById('new-squad-name');
 const squadCreateMsg = document.getElementById('squad-create-msg');
 
@@ -1785,7 +2258,7 @@ let activeLbTab = 'live';
 if (btnSquadLeaderboard) {
     btnSquadLeaderboard.addEventListener('click', () => {
         squadMainModal.style.display = 'none';
-        leaderboardContent.innerHTML = '<div style="text-align:center; color:#777; margin-top:20px;">' + ((typeof t === 'function') ? t('squad.lb.loading') : 'Cargando clasificaciones...') + '</div>';
+        leaderboardContent.innerHTML = '<div class="lb-empty">' + ((typeof t === 'function') ? t('squad.lb.loading') : 'Cargando clasificaciones...') + '</div>';
         leaderboardModal.style.display = 'flex';
         ws.send(MessagePack.encode({ type: 'get_squad_leaderboard' }));
     });
@@ -1801,18 +2274,8 @@ if (closeLeaderboardModal) {
 // 2. Lógica de Pestañas
 lbTabBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-        lbTabBtns.forEach(b => {
-            b.style.background = 'transparent';
-            b.style.borderBottomColor = 'transparent';
-            b.style.color = '#aaa';
-            b.style.fontWeight = 'normal';
-        });
-
-        btn.style.background = 'rgba(241, 196, 15, 0.1)';
-        btn.style.borderBottomColor = '#f1c40f';
-        btn.style.color = '#f1c40f';
-        btn.style.fontWeight = 'bold';
-
+        lbTabBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
         activeLbTab = btn.getAttribute('data-target');
         renderLeaderboard(); // Redibujar con la nueva categoría
     });
@@ -1825,27 +2288,26 @@ function renderLeaderboard() {
     // --- PESTAÑA: EN VIVO (ESTADO DE LAS BASES) ---
     if (activeLbTab === 'live') {
         if (currentLeaderboardData.liveBases.length === 0) {
-            leaderboardContent.innerHTML = '<div style="text-align:center; color:#777; margin-top:20px;">' + ((typeof t === 'function') ? t('squad.lb.noBases') : 'No hay bases activas en el servidor.') + '</div>';
+            leaderboardContent.innerHTML = '<div class="lb-empty">' + ((typeof t === 'function') ? t('squad.lb.noBases') : 'No hay bases activas en el servidor.') + '</div>';
             return;
         }
 
         currentLeaderboardData.liveBases.forEach(base => {
             const hpPct = Math.max(0, base.hp / base.maxHp) * 100;
-            const hpColor = hpPct > 50 ? '#2ecc71' : hpPct > 20 ? '#f1c40f' : '#e74c3c';
 
             const logoHtml = base.ownerLogo
-                ? `<img src="${base.ownerLogo}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover; border: 1px solid rgba(255,255,255,0.2);">`
-                : `<div style="width: 40px; height: 40px; background: rgba(0,0,0,0.5); border-radius: 8px; display: flex; justify-content: center; align-items: center; font-size: 20px;"></div>`;
+                ? `<img src="${escapeHTML(base.ownerLogo)}" alt="" class="lb-logo" onerror="this.remove()">`
+                : '';
 
             leaderboardContent.innerHTML += `
-                        <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 15px;">
-                            <div style="color: white; font-weight: bold; font-size: 16px; margin-bottom: 10px;">${base.name}</div>
+                        <div class="lb-base">
+                            <div class="lb-base-name">${escapeHTML(base.name || '')}</div>
                             <div style="display: flex; align-items: center; gap: 12px;">
                                 ${logoHtml}
-                                <div style="flex: 1;">
-                                    <div style="color: white; font-weight: bold; font-size: 15px; margin-bottom: 4px;">${base.owner}</div>
-                                    <div style="width: 100%; height: 6px; background: rgba(0,0,0,0.5); border-radius: 3px; overflow: hidden;">
-                                        <div style="width: ${hpPct}%; height: 100%; background: ${hpColor};"></div>
+                                <div style="flex: 1; min-width: 0;">
+                                    <div class="lb-owner">${escapeHTML(base.owner || '')}</div>
+                                    <div class="lb-hp">
+                                        <div class="lb-hp-fill" style="width: ${hpPct}%;"></div>
                                     </div>
                                 </div>
                             </div>
@@ -1868,37 +2330,43 @@ function renderLeaderboard() {
     sortedSquads = sortedSquads.filter(sq => sq[sortField] > 0);
 
     if (sortedSquads.length === 0) {
-        leaderboardContent.innerHTML = '<div style="text-align:center; color:#777; margin-top:20px;">' + ((typeof t === 'function') ? t('squad.lb.noScores') : 'Nadie ha puntuado en esta categoría aún.') + '</div>';
+        leaderboardContent.innerHTML = '<div class="lb-empty">' + ((typeof t === 'function') ? t('squad.lb.noScores') : 'Nadie ha puntuado en esta categoría aún.') + '</div>';
         return;
     }
 
     sortedSquads.forEach((sq, index) => {
-        let rankColor = "rgba(255,255,255,0.1)";
-        let rankText = `#${index + 1}`;
-        if (index === 0) { rankColor = "rgba(241, 196, 15, 0.2)"; rankText = "1"; }
-        else if (index === 1) { rankColor = "rgba(189, 195, 199, 0.2)"; rankText = "2"; }
-        else if (index === 2) { rankColor = "rgba(211, 84, 0, 0.2)"; rankText = "3"; }
+        let rankColor = "#888";
+        if (index === 0) rankColor = "#f1c40f";
+        else if (index === 1) rankColor = "#bdc3c7";
+        else if (index === 2) rankColor = "#d35400";
 
-        const logoHtml = sq.logo ? `<img src="${sq.logo}" style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover;">` : `🏴‍☠️`;
+        const logoHtml = sq.logo
+            ? `<img src="${escapeHTML(sq.logo)}" alt="" class="lb-logo" onerror="this.remove()">`
+            : '';
 
         // Creamos el elemento en lugar de usar += para poder añadirle el onclick
         const row = document.createElement('div');
-        row.style.cssText = `background: rgba(255,255,255,0.05); border: 1px solid ${rankColor}; border-radius: 8px; padding: 10px 15px; display: flex; align-items: center; gap: 12px; cursor: pointer; margin-bottom: 8px;`;
+        row.className = 'lb-row';
         row.innerHTML = `
-                    <div style="width: 30px; font-weight: bold; color: ${index < 3 ? '#fff' : '#888'}; font-size: 14px;">${rankText}</div>
+                    <div class="lb-rank" style="color: ${rankColor};">#${index + 1}</div>
                     ${logoHtml}
-                    <div style="flex: 1; font-weight: bold; color: white; font-size: 15px;">${escapeHTML(sq.name)}</div>
-                    <div style="color: #2ecc71; font-family: monospace; font-weight: bold; font-size: 14px;">${sq[sortField]} min</div>
+                    <div class="lb-name">${escapeHTML(sq.name)}</div>
+                    <div class="lb-time">${sq[sortField]} min</div>
                 `;
 
         // (dentro de renderLeaderboard)
         row.onclick = () => {
             lastSquadMenu = 'leaderboard';
             leaderboardModal.style.display = 'none';
-            // 🛑 EL FIX: Pantalla de carga instantánea
-            document.getElementById('my-squad-title').innerText = (typeof t === 'function') ? t('inv.loading') : "Cargando...";
-            document.getElementById('squad-members-list').innerHTML = "";
+            if (typeof window.resetMySquadModalForLoading === 'function') {
+                window.resetMySquadModalForLoading((typeof t === 'function') ? t('inv.loading') : "Cargando...");
+            } else {
+                document.getElementById('my-squad-title').innerText = (typeof t === 'function') ? t('inv.loading') : "Cargando...";
+                document.getElementById('squad-members-list').innerHTML = "";
+            }
             document.getElementById('my-squad-modal').style.display = 'flex';
+            const _cmLb = document.getElementById('clan-members-modal');
+            if (_cmLb) _cmLb.style.display = 'none';
 
             ws.send(MessagePack.encode({ type: 'get_squad_details', squadId: sq._id }));
         };
@@ -1930,46 +2398,94 @@ searchInput.oninput = (e) => {
     ws.send(MessagePack.encode({ type: 'search_squads', query: e.target.value }));
 };
 
+// Reset the clan info modal to a clean loading state (no old squad flash)
+window.resetMySquadModalForLoading = function (loadingText) {
+    const title = document.getElementById('my-squad-title');
+    if (title) title.innerText = loadingText || ((typeof t === 'function') ? t('inv.loading') : "Cargando...");
+
+    const num = document.getElementById('my-squad-member-count-num');
+    if (num) num.innerText = '0';
+
+    const baseTime = document.getElementById('my-squad-base-time');
+    if (baseTime) baseTime.textContent = '';
+
+    const panel = document.getElementById('my-squad-info-panel');
+    if (panel) panel.classList.add('no-logo');
+
+    const logo = document.getElementById('my-squad-logo-container');
+    if (logo) {
+        logo.innerHTML = '';
+        logo.style.display = 'none';
+    }
+
+    const desc = document.getElementById('my-squad-description');
+    if (desc) {
+        desc.textContent = '';
+        desc.style.display = 'none';
+    }
+
+    ['leave-squad-btn', 'toggle-squad-tag-btn', 'open-squad-customize', 'edit-squad-btn'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    const members = document.getElementById('squad-members-list');
+    if (members) members.innerHTML = '';
+
+    window.isMySquadLeader = false;
+
+    if (typeof window.applySquadCustomization === 'function') {
+        window.applySquadCustomization({ bg: '#121214', pattern: 'noise' });
+    }
+};
+
 function renderSquadSearchResults(results) {
     resultsContainer.innerHTML = "";
 
     if (results.length === 0) {
-        resultsContainer.innerHTML = '<div style="text-align:center; color:#777; margin-top:20px;">' + ((typeof t === 'function') ? t('squad.search.none') : 'No se encontraron clanes.') + '</div>';
+        resultsContainer.innerHTML = '<div class="squad-search-empty">' + ((typeof t === 'function') ? t('squad.search.none') : 'No se encontraron clanes.') + '</div>';
         return;
     }
 
     results.forEach(sq => {
         const row = document.createElement('div');
-        row.style.background = "rgba(255,255,255,0.05)";
-        row.style.border = "1px solid rgba(255,255,255,0.1)";
-        row.style.borderRadius = "10px";
+        row.className = 'squad-search-row';
+        row.style.background = "rgba(0, 0, 0, 0.45)";
+        row.style.border = "0px solid transparent";
+        row.style.borderRadius = "3px";
         row.style.padding = "12px";
         row.style.cursor = "pointer";
         row.style.display = "flex";
         row.style.alignItems = "center";
         row.style.gap = "12px";
 
+        // Logo only when the leader actually set one (no generated placeholder)
         const logoHtml = sq.logo
-            ? `<img src="${sq.logo}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;">`
-            : `<div style="width: 40px; height: 40px; background: rgba(255,255,255,0.1); border-radius: 8px; display: flex; justify-content: center; align-items: center;">🏴‍☠️</div>`;
+            ? `<img src="${escapeHTML(sq.logo)}" alt="" style="width: 42px; height: 42px; border-radius: 3px; object-fit: cover;" onerror="this.remove()">`
+            : '';
 
         row.innerHTML = `
             ${logoHtml}
-            <div style="flex: 1;">
-                <div style="color: #f1c40f; font-weight: bold; font-size: 15px;">${escapeHTML(sq.name)}</div>
-                <div style="color: #777; font-size: 11px;">${sq.memberCount} ${(typeof t === 'function') ? t('squad.membersWord') : 'miembros'} | ${sq.infamia} min</div>
+            <div style="flex: 1; min-width: 0;">
+                <div style="color: #fff; font-weight: bold; font-size: 15px; font-family: sans-serif; word-break: break-word;">${escapeHTML(sq.name)}</div>
+                <div style="color: #aaa; font-size: 11px; font-family: sans-serif; margin-top: 3px;">${sq.memberCount} ${(typeof t === 'function') ? t('squad.membersWord') : 'miembros'} | ${sq.infamia} min</div>
             </div>
-            <span style="color: #555;">➔</span>
         `;
 
         // (dentro de renderSquadSearchResults)
         row.onclick = () => {
             lastSquadMenu = 'search';
             document.getElementById('squad-search-modal').style.display = 'none';
-            // 🛑 EL FIX: Pantalla de carga instantánea
-            document.getElementById('my-squad-title').innerText = (typeof t === 'function') ? t('inv.loading') : "Cargando...";
-            document.getElementById('squad-members-list').innerHTML = "";
+            // Clean buffer: never show the previous squad while loading
+            if (typeof window.resetMySquadModalForLoading === 'function') {
+                window.resetMySquadModalForLoading((typeof t === 'function') ? t('inv.loading') : "Cargando...");
+            } else {
+                document.getElementById('my-squad-title').innerText = (typeof t === 'function') ? t('inv.loading') : "Cargando...";
+                document.getElementById('squad-members-list').innerHTML = "";
+            }
             document.getElementById('my-squad-modal').style.display = 'flex';
+            const _cmSr = document.getElementById('clan-members-modal');
+            if (_cmSr) _cmSr.style.display = 'none';
 
             ws.send(MessagePack.encode({ type: 'get_squad_details', squadId: sq.id }));
         };
@@ -2014,8 +2530,69 @@ function resetSquadHeaderState() {
     if (container) container.scrollTop = 0;
 }
 
+// --- Leave squad confirmation popover (tooltip style) ---
+const squadLeaveConfirm = document.getElementById('squad-leave-confirm');
+const squadLeaveYes = document.getElementById('squad-leave-yes');
+const squadLeaveNo = document.getElementById('squad-leave-no');
+
+function hideSquadLeaveConfirm() {
+    if (squadLeaveConfirm) {
+        squadLeaveConfirm.style.display = 'none';
+        squadLeaveConfirm._anchor = null;
+    }
+}
+
+window.showSquadLeaveConfirm = function (anchorEl, onYes) {
+    if (!squadLeaveConfirm || !anchorEl) return;
+    if (squadLeaveConfirm.style.display !== 'none' && squadLeaveConfirm._anchor === anchorEl) {
+        hideSquadLeaveConfirm();
+        return;
+    }
+    squadLeaveConfirm._anchor = anchorEl;
+    squadLeaveConfirm._onYes = onYes;
+    squadLeaveConfirm.style.display = 'block';
+
+    const r = anchorEl.getBoundingClientRect();
+    const pr = squadLeaveConfirm.getBoundingClientRect();
+    let left = Math.max(8, Math.min(r.left, window.innerWidth - pr.width - 8));
+    let top = r.top - pr.height - 8;
+    squadLeaveConfirm.classList.remove('squad-confirm-pop--below');
+    if (top < 8) {
+        top = Math.min(r.bottom + 8, window.innerHeight - pr.height - 8);
+        squadLeaveConfirm.classList.add('squad-confirm-pop--below');
+    }
+    squadLeaveConfirm.style.left = left + 'px';
+    squadLeaveConfirm.style.top = top + 'px';
+};
+
+if (squadLeaveYes) {
+    squadLeaveYes.addEventListener('click', () => {
+        const cb = squadLeaveConfirm && squadLeaveConfirm._onYes;
+        hideSquadLeaveConfirm();
+        if (typeof cb === 'function') cb();
+    });
+}
+if (squadLeaveNo) squadLeaveNo.addEventListener('click', hideSquadLeaveConfirm);
+
+document.addEventListener('click', (e) => {
+    if (!squadLeaveConfirm || squadLeaveConfirm.style.display === 'none') return;
+    if (squadLeaveConfirm.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('#leave-squad-btn')) return;
+    hideSquadLeaveConfirm();
+});
+
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && squadLeaveConfirm && squadLeaveConfirm.style.display !== 'none') {
+        e.stopImmediatePropagation();
+        hideSquadLeaveConfirm();
+    }
+}, true);
+
 closeMySquad.addEventListener('click', () => {
+    hideSquadLeaveConfirm();
     mySquadModal.style.display = 'none';
+    const clanMembersModal = document.getElementById('clan-members-modal');
+    if (clanMembersModal) clanMembersModal.style.display = 'none';
     resetSquadHeaderState();
 
     if (lastSquadMenu === 'search') {
@@ -2029,6 +2606,178 @@ closeMySquad.addEventListener('click', () => {
         squadMainModal.style.display = 'flex';
     }
 });
+
+// Members modal (split from the clan info modal)
+const clanMembersModalEl = document.getElementById('clan-members-modal');
+const openClanMembersBtn = document.getElementById('open-clan-members');
+const closeClanMembersBtn = document.getElementById('close-clan-members');
+
+if (openClanMembersBtn) {
+    openClanMembersBtn.addEventListener('click', () => {
+        if (mySquadModal) mySquadModal.style.display = 'none';
+        if (clanMembersModalEl) clanMembersModalEl.style.display = 'flex';
+    });
+}
+if (closeClanMembersBtn) {
+    closeClanMembersBtn.addEventListener('click', () => {
+        if (clanMembersModalEl) clanMembersModalEl.style.display = 'none';
+        if (mySquadModal) mySquadModal.style.display = 'flex';
+    });
+}
+
+// --- Squad customization tool (background, pattern, bio text style) ---
+const SQUAD_CUSTOM_PATTERNS = {
+    noise: {
+        image: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'96\' height=\'96\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'.9\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix type=\'saturate\' values=\'0\'/%3E%3C/filter%3E%3Crect width=\'96\' height=\'96\' filter=\'url(%23n)\' opacity=\'.06\'/%3E%3C/svg%3E")',
+        size: '96px 96px'
+    },
+    none: { image: 'none', size: 'auto' },
+    dots: { image: 'radial-gradient(rgba(255,255,255,.08) 1px, transparent 1px)', size: '4px 4px' },
+    scanlines: { image: 'repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px)', size: 'auto' }
+};
+const SQUAD_CUSTOM_DEFAULTS = {
+    bg: '#121214',
+    pattern: 'noise',
+    description: '',
+    size: 13,
+    color: '#ffffff',
+    bold: false,
+    italic: false,
+    align: 'left'
+};
+
+function normalizeSquadCustomization(c) {
+    c = c || {};
+    return {
+        bg: (typeof c.bg === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.bg.trim())) ? c.bg.trim() : SQUAD_CUSTOM_DEFAULTS.bg,
+        pattern: SQUAD_CUSTOM_PATTERNS[c.pattern] ? c.pattern : 'noise',
+        description: (typeof c.description === 'string') ? c.description.slice(0, 200) : '',
+        size: Math.min(20, Math.max(10, parseInt(c.size, 10) || 13)),
+        color: (typeof c.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.color.trim())) ? c.color.trim() : '#ffffff',
+        bold: !!c.bold,
+        italic: !!c.italic,
+        align: (['left', 'center', 'right'].indexOf(c.align) >= 0) ? c.align : 'left'
+    };
+}
+
+window.applySquadCustomization = function (custom) {
+    const frame = document.querySelector('#my-squad-modal .squad-standard-frame');
+    if (!frame) return;
+    const c = normalizeSquadCustomization(custom);
+    frame.style.backgroundColor = c.bg;
+    const p = SQUAD_CUSTOM_PATTERNS[c.pattern];
+    frame.style.backgroundImage = p.image;
+    frame.style.backgroundSize = p.size;
+    frame.style.backgroundRepeat = 'repeat';
+
+    const desc = document.getElementById('my-squad-description');
+    if (desc) {
+        desc.textContent = c.description;
+        desc.style.display = c.description ? 'block' : 'none';
+        desc.style.fontSize = c.size + 'px';
+        desc.style.color = c.color;
+        desc.style.fontWeight = c.bold ? 'bold' : 'normal';
+        desc.style.fontStyle = c.italic ? 'italic' : 'normal';
+        desc.style.textAlign = c.align;
+    }
+    window.lastSquadCustomization = c;
+};
+
+const squadCustomizeModal = document.getElementById('squad-customize-modal');
+const openSquadCustomizeBtn = document.getElementById('open-squad-customize');
+const closeSquadCustomizeBtn = document.getElementById('close-squad-customize');
+const sqBg = document.getElementById('sq-bg');
+const sqBgHex = document.getElementById('sq-bg-hex');
+const sqPattern = document.getElementById('sq-pattern');
+const sqDesc = document.getElementById('sq-desc');
+const sqSize = document.getElementById('sq-size');
+const sqDescColor = document.getElementById('sq-desc-color');
+const sqBold = document.getElementById('sq-bold');
+const sqItalic = document.getElementById('sq-italic');
+const sqAlignBtns = document.querySelectorAll('#squad-customize-modal .sq-tool[data-align]');
+const sqSave = document.getElementById('sq-save');
+
+function readSquadCustomInputs() {
+    const aligned = document.querySelector('#squad-customize-modal .sq-tool[data-align].active');
+    return {
+        bg: (sqBgHex.value || '').trim() || sqBg.value,
+        pattern: sqPattern.value,
+        description: sqDesc ? sqDesc.value : '',
+        size: sqSize ? sqSize.value : 13,
+        color: sqDescColor ? sqDescColor.value : '#ffffff',
+        bold: sqBold ? sqBold.classList.contains('active') : false,
+        italic: sqItalic ? sqItalic.classList.contains('active') : false,
+        align: aligned ? aligned.dataset.align : 'left'
+    };
+}
+
+function previewSquadCustom() {
+    window.applySquadCustomization(readSquadCustomInputs());
+}
+
+function setSquadCustomInputs(custom) {
+    const c = normalizeSquadCustomization(custom);
+    sqBgHex.value = c.bg;
+    sqBg.value = /^#[0-9a-f]{6}$/i.test(c.bg) ? c.bg : '#121214';
+    sqPattern.value = c.pattern;
+    if (sqDesc) sqDesc.value = c.description;
+    if (sqSize) sqSize.value = c.size;
+    if (sqDescColor) sqDescColor.value = /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#ffffff';
+    if (sqBold) sqBold.classList.toggle('active', c.bold);
+    if (sqItalic) sqItalic.classList.toggle('active', c.italic);
+    sqAlignBtns.forEach(b => b.classList.toggle('active', b.dataset.align === c.align));
+}
+
+if (openSquadCustomizeBtn) {
+    openSquadCustomizeBtn.addEventListener('click', () => {
+        // Leader-only: never open for anyone else
+        if (!window.isMySquadLeader) return;
+        const base = (window.mySquadData && window.mySquadData.customization) || window.lastSquadCustomization || {};
+        const custom = Object.assign({}, base, {
+            description: (window.mySquadData && window.mySquadData.description) || base.description || ''
+        });
+        setSquadCustomInputs(custom);
+        if (squadCustomizeModal) squadCustomizeModal.style.display = 'flex';
+        previewSquadCustom();
+    });
+}
+if (closeSquadCustomizeBtn) {
+    closeSquadCustomizeBtn.addEventListener('click', () => {
+        if (squadCustomizeModal) squadCustomizeModal.style.display = 'none';
+    });
+}
+if (sqBg) sqBg.addEventListener('input', () => { sqBgHex.value = sqBg.value; previewSquadCustom(); });
+if (sqBgHex) sqBgHex.addEventListener('input', () => {
+    const v = (sqBgHex.value || '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(v)) sqBg.value = v;
+    previewSquadCustom();
+});
+if (sqPattern) sqPattern.addEventListener('change', previewSquadCustom);
+if (sqDesc) sqDesc.addEventListener('input', previewSquadCustom);
+if (sqSize) sqSize.addEventListener('change', previewSquadCustom);
+if (sqDescColor) sqDescColor.addEventListener('input', previewSquadCustom);
+if (sqBold) sqBold.addEventListener('click', () => { sqBold.classList.toggle('active'); previewSquadCustom(); });
+if (sqItalic) sqItalic.addEventListener('click', () => { sqItalic.classList.toggle('active'); previewSquadCustom(); });
+sqAlignBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        sqAlignBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        previewSquadCustom();
+    });
+});
+if (sqSave) {
+    sqSave.addEventListener('click', () => {
+        const custom = normalizeSquadCustomization(readSquadCustomInputs());
+        if (typeof ws !== 'undefined' && ws.readyState === WebSocket.OPEN) {
+            ws.send(MessagePack.encode({
+                type: 'save_squad_customization',
+                squadId: (window.mySquadData && window.mySquadData.id) || null,
+                customization: custom
+            }));
+        }
+        window.applySquadCustomization(custom);
+    });
+}
 
 // --- CONTROLADOR DE ENCABEZADO COLAPSABLE EN MÓVIL ---
 const squadMembersListScrollEl = document.getElementById('squad-members-list');
@@ -2074,6 +2823,7 @@ function renderSquadGrid(sq) {
 
     allMembers.forEach(member => {
         const card = document.createElement('div');
+        card.className = 'squad-member-cell';
         card.style.display = 'flex';
         card.style.flexDirection = 'column';
         card.style.alignItems = 'center';
@@ -2081,7 +2831,9 @@ function renderSquadGrid(sq) {
         card.style.minWidth = '0';
         card.style.gap = '2px';
 
-        const canvas = document.createElement('canvas');
+        const usePixiMember = !!window.AargonPixiIcons;
+        const canvas = document.createElement(usePixiMember ? 'img' : 'canvas');
+        canvas.className = 'squad-member-canvas';
         canvas.width = 144;
         canvas.height = 144;
         canvas.style.width = '100%';
@@ -2092,6 +2844,7 @@ function renderSquadGrid(sq) {
         canvas.style.imageRendering = 'pixelated';
 
         const nameLabel = document.createElement('span');
+        nameLabel.className = 'squad-member-name';
         nameLabel.innerText = member.name || member.username || "Desconocido";
 
         if (member.isLeader) {
@@ -2118,7 +2871,7 @@ function renderSquadGrid(sq) {
         // 🔥 En lugar de mandarlo al DOM real, lo metemos al Fragment
         fragment.appendChild(card);
 
-        const ctx = canvas.getContext('2d');
+        const ctx = usePixiMember ? null : canvas.getContext('2d');
         let headId = 'head_default';
 
         if (member.equipped && member.equipped.head) {
@@ -2134,12 +2887,30 @@ function renderSquadGrid(sq) {
         const hImg = safeSprites[headId] || defaultHead;
 
         const drawHead = (img) => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.imageSmoothingEnabled = false;
-            ctx.webkitImageSmoothingEnabled = false;
             const sourceX = 12;
             const sourceY = 12;
             const cropSize = 24;
+
+            if (usePixiMember) {
+                window.AargonPixiIcons.setImg(canvas, {
+                    img: img,
+                    sx: sourceX,
+                    sy: sourceY,
+                    sw: cropSize,
+                    sh: cropSize,
+                    targetW: 144,
+                    targetH: 144,
+                    x: 0,
+                    y: 0,
+                    w: 144,
+                    h: 144
+                }, true);
+                return;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            ctx.webkitImageSmoothingEnabled = false;
             ctx.drawImage(img, sourceX, sourceY, cropSize, cropSize, 0, 0, 144, 144);
         };
 
@@ -2155,8 +2926,10 @@ function renderSquadGrid(sq) {
             const isMember = isLeader || (sq.members && sq.members.some(m => (m.accountId && m.accountId === player.accountId) || (m.name && m.name === player.username)));
 
             if (!isMember) {
-                lastProfileSource = 'squad';
+                lastProfileSource = 'clan_members';
                 document.getElementById('my-squad-modal').style.display = 'none';
+                const _cm = document.getElementById('clan-members-modal');
+                if (_cm) _cm.style.display = 'none';
                 if (member.accountId === player.accountId || member.name === player.username) {
                     openProfile('self', player.username);
                 } else {
@@ -2224,10 +2997,22 @@ btnCreateSquad.addEventListener('click', () => {
     newSquadNameInput.value = "";
     const logoInput = document.getElementById('new-squad-logo');
     if (logoInput) logoInput.value = "";
+    const goBtnReset = document.getElementById('go-to-new-squad-btn');
+    if (goBtnReset) goBtnReset.style.display = 'none';
+    if (confirmCreateSquad) confirmCreateSquad.style.display = 'flex';
+    if (typeof window.setCreateSquadLabel === 'function') {
+        window.setCreateSquadLabel("2000", { price: true });
+    }
     const previewName = document.getElementById('create-squad-name-preview');
         if (previewName) previewName.innerText = (typeof t === 'function') ? t('squad.create.previewName') : "Tu Clan";
     const previewLogo = document.getElementById('create-squad-logo-preview');
-    if (previewLogo) previewLogo.innerHTML = "🏴‍☠️";
+    if (previewLogo) {
+        if (typeof window.renderEditSquadLogo === 'function') {
+            window.renderEditSquadLogo(previewLogo, '');
+        } else {
+            previewLogo.innerHTML = "";
+        }
+    }
 });
 
 // Live Preview para Crear Squad
@@ -2236,6 +3021,11 @@ if (newSquadNameInput) {
         const previewName = document.getElementById('create-squad-name-preview');
         if (previewName) {
             previewName.innerText = e.target.value.trim() || ((typeof t === 'function') ? t('squad.create.previewName') : "Tu Clan");
+        }
+        const previewLogo = document.getElementById('create-squad-logo-preview');
+        const newLogoInput = document.getElementById('new-squad-logo');
+        if (previewLogo && newLogoInput && typeof window.renderEditSquadLogo === 'function') {
+            window.renderEditSquadLogo(previewLogo, newLogoInput.value.trim());
         }
     });
 }
@@ -2246,10 +3036,10 @@ if (newSquadLogoInput) {
         const previewLogo = document.getElementById('create-squad-logo-preview');
         if (previewLogo) {
             const url = e.target.value.trim();
-            if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:image/')) {
-                previewLogo.innerHTML = `<img src="${url}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.parentElement.innerHTML='🏴‍☠️';">`;
+            if (typeof window.renderEditSquadLogo === 'function') {
+                window.renderEditSquadLogo(previewLogo, url);
             } else {
-                previewLogo.innerHTML = "🏴‍☠️";
+                previewLogo.innerHTML = "";
             }
         }
     });
@@ -2270,7 +3060,7 @@ confirmCreateSquad.addEventListener('click', () => {
         squadCreateMsg.innerText = "El nombre es muy corto.";
         return;
     }
-    confirmCreateSquad.innerText = "Creando...";
+    window.setCreateSquadLabel("Creando...");
     ws.send(MessagePack.encode({ type: 'create_squad', squadName: squadName, logo: squadLogo }));
 });
 
@@ -2278,6 +3068,57 @@ confirmCreateSquad.addEventListener('click', () => {
 const squadEditModal = document.getElementById('squad-edit-modal');
 const closeEditSquad = document.getElementById('close-edit-squad');
 const confirmEditSquad = document.getElementById('confirm-edit-squad');
+window.setEditSquadSaveLabel = function (text, opts) {
+    const label = document.getElementById('confirm-edit-squad-label');
+    const priceIcon = document.getElementById('edit-squad-save-price-icon');
+    const saveIcon = document.getElementById('edit-squad-save-icon');
+    if (label) {
+        label.textContent = text;
+    } else if (confirmEditSquad) {
+        confirmEditSquad.innerText = text;
+    }
+    const isPrice = !!(opts && opts.price);
+    if (priceIcon) {
+        priceIcon.style.display = isPrice ? 'inline-block' : 'none';
+    }
+    if (saveIcon) {
+        saveIcon.style.display = isPrice ? 'none' : 'inline-block';
+    }
+};
+
+// Info tooltip for the "can change name for 350" note
+const editSquadInfoBtn = document.getElementById('edit-squad-info-btn');
+const editSquadInfoTip = document.getElementById('edit-squad-info-tip');
+function hideEditSquadInfoTip() {
+    if (editSquadInfoTip) editSquadInfoTip.hidden = true;
+}
+function showEditSquadInfoTip() {
+    if (editSquadInfoTip) editSquadInfoTip.hidden = false;
+}
+if (editSquadInfoBtn && editSquadInfoTip) {
+    editSquadInfoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        editSquadInfoTip.hidden = !editSquadInfoTip.hidden;
+    });
+    document.addEventListener('click', (e) => {
+        if (!editSquadInfoTip.hidden &&
+            !editSquadInfoTip.contains(e.target) &&
+            e.target !== editSquadInfoBtn) {
+            editSquadInfoTip.hidden = true;
+        }
+    });
+
+    // Desktop: hover shows the tip; touch devices rely on the click toggle
+    const _canHover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
+    if (_canHover) {
+        editSquadInfoBtn.addEventListener('mouseenter', showEditSquadInfoTip);
+        editSquadInfoBtn.addEventListener('mouseleave', () => {
+            if (!editSquadInfoTip.matches(':hover')) hideEditSquadInfoTip();
+        });
+        editSquadInfoTip.addEventListener('mouseenter', showEditSquadInfoTip);
+        editSquadInfoTip.addEventListener('mouseleave', hideEditSquadInfoTip);
+    }
+}
 const editSquadNameInput = document.getElementById('edit-squad-name');
 const editSquadLogoInput = document.getElementById('edit-squad-logo');
 const squadEditMsg = document.getElementById('squad-edit-msg');
@@ -2288,6 +3129,7 @@ if (closeEditSquad) {
     closeEditSquad.addEventListener('click', () => {
         squadEditModal.style.display = 'none';
         mySquadModal.style.display = 'flex';
+        if (typeof hideEditSquadInfoTip === 'function') hideEditSquadInfoTip();
     });
 }
 
@@ -2299,9 +3141,16 @@ if (editSquadNameInput) {
             previewName.innerText = e.target.value.trim() || originalSquadName || "Nombre";
         }
         if (editSquadNameInput.value.trim() !== originalSquadName) {
-            confirmEditSquad.innerText = "Guardar Cambios (Cuesta 350 🪙)";
+            window.setEditSquadSaveLabel("350", { price: true });
         } else {
-            confirmEditSquad.innerText = "Guardar Logo (Gratis)";
+            window.setEditSquadSaveLabel((typeof t === 'function') ? t('profile.save') : "Guardar");
+        }
+        // Refresh the monogram when there is no logo image
+        if (editSquadLogoInput && !editSquadLogoInput.value.trim()) {
+            const previewLogo = document.getElementById('edit-squad-logo-preview');
+            if (previewLogo && typeof window.renderEditSquadLogo === 'function') {
+                window.renderEditSquadLogo(previewLogo, '');
+            }
         }
     });
 }
@@ -2311,8 +3160,9 @@ if (editSquadLogoInput) {
         const previewLogo = document.getElementById('edit-squad-logo-preview');
         if (previewLogo) {
             const url = e.target.value.trim();
-            if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:image/')) {
-                previewLogo.innerHTML = `<img src="${url}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.parentElement.innerHTML='🏴‍☠️';">`;
+            const name = editSquadNameInput ? (editSquadNameInput.value.trim() || originalSquadName) : '';
+            if (typeof window.renderEditSquadLogo === 'function') {
+                window.renderEditSquadLogo(previewLogo, url);
             } else {
                 previewLogo.innerHTML = "🏴‍☠️";
             }
@@ -2322,8 +3172,7 @@ if (editSquadLogoInput) {
 
 if (confirmEditSquad) {
     confirmEditSquad.addEventListener('click', () => {
-        confirmEditSquad.innerText = "Procesando...";
-        ws.send(MessagePack.encode({
+        window.setEditSquadSaveLabel("Procesando...");        ws.send(MessagePack.encode({
             type: 'edit_squad',
             squadId: currentEditSquadId,
             newName: editSquadNameInput.value.trim(),
@@ -2349,6 +3198,12 @@ window.addEventListener('keydown', (e) => {
         }
         if (squadCreateModal && squadCreateModal.style.display === 'flex') {
             if (closeCreateSquad) closeCreateSquad.click();
+            return;
+        }
+        const clanMembersEscape = document.getElementById('clan-members-modal');
+        if (clanMembersEscape && clanMembersEscape.style.display === 'flex') {
+            const b = document.getElementById('close-clan-members');
+            if (b) b.click();
             return;
         }
         if (mySquadModal && mySquadModal.style.display === 'flex') {
@@ -2396,23 +3251,38 @@ function openSquadMemberModal(member, squad) {
     // ✅ EL FIX CORRECTO (Usando tu Catálogo Maestro):
     const headId = (member.equipped && member.equipped.head) ? member.equipped.head : 'head_default';
     const canvas = document.getElementById('sm-head-canvas');
-    const ctx = canvas.getContext('2d');
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.imageSmoothingEnabled = false;
+    const usePixiIcon = !!window.AargonPixiIcons;
+    const ctx = usePixiIcon ? null : canvas.getContext('2d');
 
     // Extraer la imagen precargada en la RAM del juego
     const safeSprites = window.loadedItemSprites || {};
     const hImg = safeSprites[headId] || window.headImg;
 
     const drawHead = (img) => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.imageSmoothingEnabled = false;
-
         // El recorte maestro (Igual que en la cuadrícula del Squad)
         const sourceX = 12;
         const sourceY = 12;
         const cropSize = 24;
+
+        if (usePixiIcon) {
+            window.AargonPixiIcons.set(canvas, {
+                img: img,
+                sx: sourceX,
+                sy: sourceY,
+                sw: cropSize,
+                sh: cropSize,
+                targetW: 64,
+                targetH: 64,
+                x: 0,
+                y: 0,
+                w: 64,
+                h: 64
+            });
+            return;
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = false;
 
         // Dibujamos el recorte ocupando los 64x64 píxeles del Canvas
         ctx.drawImage(
@@ -2457,6 +3327,14 @@ function openSquadMemberModal(member, squad) {
 
     // 3. Botón de Expulsar
     kickBtn.style.display = (iCanKick && !isEditingLeader && member.accountId !== player.accountId) ? 'block' : 'none';
+
+    // Hide the members grid behind the inspector; restore it when closing
+    const clanMembersBehind = document.getElementById('clan-members-modal');
+    const clanMembersVisible = !!(clanMembersBehind &&
+        (clanMembersBehind.style.display === 'flex' ||
+            getComputedStyle(clanMembersBehind).display === 'flex'));
+    window._smOpenedFromClanMembers = clanMembersVisible;
+    if (clanMembersVisible) clanMembersBehind.style.display = 'none';
 
     squadMemberModal.style.display = 'flex';
 }
@@ -2560,6 +3438,13 @@ document.getElementById('sm-can-invite').addEventListener('change', triggerAutoS
 document.getElementById('sm-can-kick').addEventListener('change', triggerAutoSaveSquadMember);
 document.getElementById('sm-can-assign').addEventListener('change', triggerAutoSaveSquadMember);
 
+// Devuelve a la lista de miembros si el inspector se abrió desde ahí
+function restoreClanMembersAfterInspector() {
+    const cm = document.getElementById('clan-members-modal');
+    if (window._smOpenedFromClanMembers && cm) cm.style.display = 'flex';
+    window._smOpenedFromClanMembers = false;
+}
+
 // ==========================================
 // 🛑 BOTÓN DE EXPULSAR MIEMBRO DEL CLAN
 // ==========================================
@@ -2583,6 +3468,7 @@ if (kickBtnElement) {
             squadMemberModal.style.display = 'none';
             currentEditingMember = null;
             currentEditingSquad = null;
+            restoreClanMembersAfterInspector();
         }
     };
 }
@@ -2595,6 +3481,7 @@ document.getElementById('sm-profile-btn').onclick = () => {
 
     squadMemberModal.style.display = 'none';
     document.getElementById('my-squad-modal').style.display = 'none';
+    document.getElementById('clan-members-modal').style.display = 'none';
 
     lastProfileSource = 'squad_member';
 
@@ -2620,6 +3507,7 @@ document.getElementById('close-squad-member').onclick = () => {
     squadMemberModal.style.display = 'none';
     currentEditingMember = null;
     currentEditingSquad = null;
+    restoreClanMembersAfterInspector();
 };
 
 
@@ -2629,3 +3517,24 @@ window.refreshLeaderboardIfOpen = function () {
         ws.send(MessagePack.encode({ type: 'get_squad_leaderboard' }));
     }
 };
+
+// =========================================================
+// House: dummy "Coming Soon" modal
+// =========================================================
+const appHouseBtn = document.getElementById('app-house');
+const houseSoonModal = document.getElementById('house-soon-modal');
+const closeHouseSoon = document.getElementById('close-house-soon');
+
+if (appHouseBtn && houseSoonModal) {
+    appHouseBtn.addEventListener('click', () => {
+        if (typeof hideTrayForModal === 'function') hideTrayForModal();
+        houseSoonModal.style.display = 'flex';
+    });
+}
+
+if (closeHouseSoon) {
+    closeHouseSoon.addEventListener('click', () => {
+        if (houseSoonModal) houseSoonModal.style.display = 'none';
+        if (typeof restoreTrayAfterModal === 'function') restoreTrayAfterModal();
+    });
+}
