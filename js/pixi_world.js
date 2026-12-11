@@ -284,7 +284,7 @@ window.AargonTilemapFloor = (function () {
 
     function processTilemapQueue(map) {
         if (!tilemapAddQueue.length) return;
-        var budget = (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 40 : 80;
+        var budget = (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 120 : 160;
         while (budget-- > 0 && tilemapAddQueue.length) {
             var job = tilemapAddQueue.shift();
             tilemapQueued.delete(job.qk);
@@ -340,7 +340,7 @@ window.AargonTilemapFloor = (function () {
         var worldX = Number(state.worldX) || 0;
         var worldY = Number(state.worldY) || 0;
         var TS = tileSizeRef();
-        var MARGIN = 4;
+        var MARGIN = 6;
         var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - MARGIN;
         var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + MARGIN;
         var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - MARGIN;
