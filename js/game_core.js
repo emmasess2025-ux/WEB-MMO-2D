@@ -923,10 +923,13 @@ window.addEventListener('contextmenu', function (e) {
 }, false);
 
 // --- ZOOM LOGIC ---
+// Integer zoom only. Fractional zoom (e.g. 2.67) makes each 16px tile take
+// 42.85 screen pixels, so tiles alternate 42/43px and the whole map visibly
+// micro-jitters while walking. 1x/2x/3x keeps every texel pixel-perfect.
 let zoomLevel = 2;
-const MIN_ZOOM = 0.9;
-const MAX_ZOOM = 2.9;     // Increased maximum zoom
-const ZOOM_STEP = 0.23;  // Allows half-steps for finer zooming
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 1;
 let initialPinchDistance = null;
 
 canvas.addEventListener('touchstart', (e) => {
@@ -979,11 +982,11 @@ window.addEventListener('wheel', (e) => {
     const isGameCanvas = target && (target.id === 'pixi-world-canvas' || target.id === 'gameCanvas');
     if (!isGameCanvas) return;
     e.preventDefault();
-    const step = 0.1;
+    const step = 1;
     if (e.deltaY < 0) {
-        zoomLevel = Math.min(MAX_ZOOM, zoomLevel + step);
+        zoomLevel = Math.min(MAX_ZOOM, Math.round(zoomLevel) + step);
     } else {
-        zoomLevel = Math.max(MIN_ZOOM, zoomLevel - step);
+        zoomLevel = Math.max(MIN_ZOOM, Math.round(zoomLevel) - step);
     }
 }, { passive: false });
 

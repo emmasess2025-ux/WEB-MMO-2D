@@ -539,6 +539,14 @@ window.startGuideCinematic = function () {
 window.finishGuide = function () {
     try { localStorage.setItem('aargon_guide_done', '1'); } catch (e) {}
     if (window.guide) { window.guide.phase = 'idle'; window.guide.itemGlow = null; }
+    // Skipping the intro animation used to leave a fractional zoom (e.g. 2.67),
+    // which makes the tile grid shimmer while walking. Restore an integer zoom.
+    const normalZoom = (typeof window._guideNormalZoom === 'number') ? window._guideNormalZoom : zoomLevel;
+    if (typeof zoomLevel !== 'undefined') {
+        const minZ = (typeof MIN_ZOOM !== 'undefined') ? MIN_ZOOM : 1;
+        const maxZ = (typeof MAX_ZOOM !== 'undefined') ? MAX_ZOOM : 3;
+        zoomLevel = Math.max(minZ, Math.min(maxZ, Math.round(normalZoom || 2)));
+    }
     window._guideNormalZoom = undefined;
     window.cinematicLock = false;
     const box = document.getElementById('guide-dialog');
@@ -1262,7 +1270,7 @@ window.guideFocusTo = function (tileX, tileY, zoom) {
     };
     if (!same) {
         // ✨ pulso de zoom cada vez que cambia el enfoque (animación)
-        zoomLevel = Math.max(1.6, (zoom || 3) - 0.9);
+        zoomLevel = Math.max(1, Math.min(3, Math.round((zoom || 3) - 0.9)));
     }
     window.camReturn = false;
 };
