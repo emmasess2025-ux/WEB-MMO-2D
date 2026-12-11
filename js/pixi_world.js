@@ -116,6 +116,8 @@ window.AargonTilemapFloor = (function () {
     var tilesetTextureCache = new Map();
     var lastTilemapSig = '';
     var lastTilemapBuild = 0;
+    var tilemapNeedsRetry = false;
+    var tilemapBuilds = 0;
 
     function floorChunks() {
         return window.AargonFloorChunks || null;
@@ -235,10 +237,18 @@ window.AargonTilemapFloor = (function () {
         var worldX = Number(state.worldX) || 0;
         var worldY = Number(state.worldY) || 0;
         var TS = tileSizeRef();
-        var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - 2;
-        var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + 2;
-        var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - 2;
-        var endRow = Math.floor((worldY + (h / zoom / 2)) / TS) + 2;
+        // Snap the tilemap window to 4-tile blocks with a 4-tile margin.
+        // Rebuilding every visible tile crossing made the whole map tremble;
+        // now it only rebuilds every 4 tiles and the margin covers movement.
+        var BLOCK = 4;
+        var viewStartCol = (worldX - (w / zoom / 2)) / TS;
+        var viewEndCol = (worldX + (w / zoom / 2)) / TS;
+        var viewStartRow = (worldY - (h / zoom / 2)) / TS;
+        var viewEndRow = (worldY + (h / zoom / 2)) / TS;
+        var startCol = Math.floor(viewStartCol / BLOCK) * BLOCK - BLOCK;
+        var endCol = Math.ceil(viewEndCol / BLOCK) * BLOCK + BLOCK;
+        var startRow = Math.floor(viewStartRow / BLOCK) * BLOCK - BLOCK;
+        var endRow = Math.ceil(viewEndRow / BLOCK) * BLOCK + BLOCK;
 
         var ed = state.editor || null;
         var editor = !!(ed && window.AargonEditorPixiActive);
@@ -256,8 +266,10 @@ window.AargonTilemapFloor = (function () {
         var sig = startCol + ',' + endCol + ',' + startRow + ',' + endRow + '|' + zoom + '|' + mapRev + '|' +
             (editor ? (activeLayer + ':' + hiddenSig) : '');
         var now = performance.now();
-        if (sig === lastTilemapSig && (now - lastTilemapBuild) < 500) return;
-        if (sig !== lastTilemapSig && (now - lastTilemapBuild) < 60) return;
+        if (sig === lastTilemapSig) {
+            if (!tilemapNeedsRetry || (now - lastTilemapBuild) < 200) return;
+        }
+        tilemapNeedsRetry = false;
 
         function isHidden(l) {
             if (!hidden) return false;
@@ -276,7 +288,7 @@ window.AargonTilemapFloor = (function () {
                     if (!td) continue;
                     var s = tilemapSprite(false, floorUsed);
                     if (assignTilemapSprite(s, td, gx, gy, l, editor, activeLayer)) floorUsed++;
-                    else s.visible = false;
+                    else { s.visible = false; tilemapNeedsRetry = true; }
                 }
             }
         }
@@ -289,7 +301,7 @@ window.AargonTilemapFloor = (function () {
                     if (!otd) continue;
                     var os = tilemapSprite(true, overUsed);
                     if (assignTilemapSprite(os, otd, ox, oy, lo, editor, activeLayer)) overUsed++;
-                    else os.visible = false;
+                    else { os.visible = false; tilemapNeedsRetry = true; }
                 }
             }
         }
@@ -299,6 +311,7 @@ window.AargonTilemapFloor = (function () {
         tileOverheadUsed = overUsed;
         lastTilemapSig = sig;
         lastTilemapBuild = now;
+        tilemapBuilds++;
         dirty = true;
     }
 
@@ -3213,12 +3226,16 @@ window.AargonTilemapFloor = (function () {
             if (!dirty) return true;
 
             worldLayer.scale.set(zoom);
-            // Keep the player dead-center. Flooring this position makes the
-            // camera wobble by one pixel while the player walks.
-            worldLayer.position.set(
-                (w / 2) - (worldX * zoom),
-                (h / 2) - (worldY * zoom)
-            );
+            var camX = (w / 2) - (worldX * zoom);
+            var camY = (h / 2) - (worldY * zoom);
+            if (window.AargonTilemapFloor) {
+                // Thousands of small tile sprites sample their atlas at
+                // subpixel positions and visibly tremble. Snap the camera to
+                // whole screen pixels in tilemap mode.
+                camX = Math.round(camX);
+                camY = Math.round(camY);
+            }
+            worldLayer.position.set(camX, camY);
             syncRemoteLogos({ zoom: zoom, screenW: w, screenH: h });
 
             // Cull chunk sprites that are fully outside the viewport.
@@ -3321,6 +3338,7 @@ window.AargonTilemapFloor = (function () {
                 overheadPool: tileOverheadSprites.length,
                 tileTextures: tileTextureCache.size,
                 tilesetTextures: tilesetTextureCache.size,
+                builds: tilemapBuilds,
                 sig: lastTilemapSig,
                 filter: lastFilterMode
             };
