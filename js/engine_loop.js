@@ -3334,7 +3334,11 @@ function _real_update(currentTime) {
                 if (!floorChunks.has(`${cx},${cy}`)) missingChunks++;
             }
         }
-        if (missingChunks > 3) {
+        // Only right after spawn/teleport/load. Mid-walk we use the prefetch
+        // ring + budget, so crossing a chunk border never bakes 12 chunks in
+        // one frame (which was the micro-jitter the player felt).
+        if (missingChunks > 3 && performance.now() < (window.AargonBakeCatchupUntil || 0)) {
+            window.AargonBakeCatchupUntil = 0;
             let caughtUp = 0;
             for (let cy = minCY; cy <= maxCY && caughtUp < 12; cy++) {
                 for (let cx = minCX; cx <= maxCX && caughtUp < 12; cx++) {

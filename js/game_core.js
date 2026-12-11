@@ -563,6 +563,15 @@ function chunkSchedulerReset() {
     chunkScheduler.lastScan = 0;
 }
 
+// Synchronous catch-up is only allowed right after a spawn/teleport/first load.
+// During normal walking we rely on the prefetch ring + per-frame budget, so a
+// chunk crossing can never bake a dozen chunks in one frame (the micro-jitter).
+let bakeCatchupUntil = 0;
+function requestBakeCatchup(ms) {
+    bakeCatchupUntil = performance.now() + (ms || 2500);
+    window.AargonBakeCatchupUntil = bakeCatchupUntil;
+}
+
 function scheduleChunkBaking(minCX, maxCX, minCY, maxCY) {
     const now = performance.now();
     const sig = `${minCX},${maxCX},${minCY},${maxCY}`;
@@ -637,6 +646,9 @@ function evictDistantChunks(minCX, maxCX, minCY, maxCY, force) {
     }
     away.sort((a, b) => b.d - a.d);   // furthest first
 
+    // Freeing dozens of canvases in one tick is its own micro-freeze.
+    // Spread the eviction across a few ticks instead.
+    let freed = 0;
     for (let i = 0; i < away.length && excess > 0; i++) {
         const key = away[i].key;
         const canvas = floorChunks.get(key);
@@ -646,6 +658,8 @@ function evictDistantChunks(minCX, maxCX, minCY, maxCY, force) {
         if (oCanvas) oCanvas.width = 0;
         overheadChunks.delete(key);
         excess--;
+        freed++;
+        if (freed >= 6) break;
     }
 }
 

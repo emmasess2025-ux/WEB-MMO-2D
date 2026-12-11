@@ -364,6 +364,7 @@ ws.onmessage = (event) => {
         // 1. Regresar físicamente al personaje
         player.worldX = data.x;
         player.worldY = data.y;
+        if (typeof requestBakeCatchup === 'function') requestBakeCatchup(1500);
 
         // 2. Detener cualquier inercia de movimiento
         player.vx = 0;
@@ -1663,11 +1664,15 @@ ws.onmessage = (event) => {
             window.mapStreamExpected = Array.isArray(data.worldMap) && data.worldMap.length === 0;
             window.mapStreamDone = false;
             _applyWorldTiles(data.worldMap);
+            if (typeof requestBakeCatchup === 'function') requestBakeCatchup(2500);
         }
     } else if (data.type === 'map_chunk') {
         window.mapStreamExpected = true;
         _applyWorldTiles(data.tiles || []);
-        if (data.done) window.mapStreamDone = true;
+        if (data.done) {
+            window.mapStreamDone = true;
+            if (typeof requestBakeCatchup === 'function') requestBakeCatchup(2500);
+        }
     } else if (data.type === 'spawn_hole') {
         digHoles.push({
             x: data.x,
