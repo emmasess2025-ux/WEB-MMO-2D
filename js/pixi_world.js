@@ -119,6 +119,8 @@ window.AargonTilemapFloor = (function () {
     var tilemapNeedsRetry = false;
     var tilemapBuilds = 0;
     var tilemapFullBuilds = 0;
+    var tilemapAddQueue = [];
+    var tilemapQueued = new Set();
 
     function floorChunks() {
         return window.AargonFloorChunks || null;
@@ -264,7 +266,34 @@ window.AargonTilemapFloor = (function () {
             st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
             st.used.clear();
         }
+        tilemapAddQueue.length = 0;
+        tilemapQueued.clear();
         tilemapBounds = null;
+    }
+
+    function queueTilemapCell(l, gx, gy) {
+        var st = tilemapLayers[l];
+        if (!st) return;
+        var key = gx + ',' + gy;
+        if (st.used.has(key)) return;
+        var qk = l + ':' + key;
+        if (tilemapQueued.has(qk)) return;
+        tilemapQueued.add(qk);
+        tilemapAddQueue.push({ l: l, gx: gx, gy: gy, qk: qk });
+    }
+
+    function processTilemapQueue(map) {
+        if (!tilemapAddQueue.length) return;
+        var budget = (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 40 : 80;
+        while (budget-- > 0 && tilemapAddQueue.length) {
+            var job = tilemapAddQueue.shift();
+            tilemapQueued.delete(job.qk);
+            if (!tilemapBounds) continue;
+            if (job.gx < tilemapBounds.startCol || job.gx > tilemapBounds.endCol ||
+                job.gy < tilemapBounds.startRow || job.gy > tilemapBounds.endRow) continue;
+            var td = map.get(mapKeyRef(job.gx, job.gy, job.l));
+            if (td) tilemapPlace(job.l, job.gx, job.gy, td);
+        }
     }
 
     function tilemapRefreshUsed(map) {
@@ -304,13 +333,14 @@ window.AargonTilemapFloor = (function () {
         if (window.mapStreamExpected && !window.mapStreamDone) return;
         var map = worldMapRef();
         if (!map) return;
+        processTilemapQueue(map);
         var w = Math.max(1, Number(state.screenW) || window.innerWidth);
         var h = Math.max(1, Number(state.screenH) || window.innerHeight);
         var zoom = Math.max(0.1, Number(state.zoom) || 1);
         var worldX = Number(state.worldX) || 0;
         var worldY = Number(state.worldY) || 0;
         var TS = tileSizeRef();
-        var MARGIN = 2;
+        var MARGIN = 4;
         var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - MARGIN;
         var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + MARGIN;
         var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - MARGIN;
@@ -378,7 +408,7 @@ window.AargonTilemapFloor = (function () {
                 for (var ll = 0; ll <= maxLayer; ll++) {
                     if (tilemapIsHidden(hidden, ll)) continue;
                     for (var ly = startRow; ly <= endRow; ly++) {
-                        for (var lx = startCol; lx <= leftEnd; lx++) addCell(ll, lx, ly);
+                        for (var lx = startCol; lx <= leftEnd; lx++) queueTilemapCell(ll, lx, ly);
                     }
                 }
             }
@@ -387,7 +417,7 @@ window.AargonTilemapFloor = (function () {
                 for (var rl2 = 0; rl2 <= maxLayer; rl2++) {
                     if (tilemapIsHidden(hidden, rl2)) continue;
                     for (var ry = startRow; ry <= endRow; ry++) {
-                        for (var rx = rightStart; rx <= endCol; rx++) addCell(rl2, rx, ry);
+                        for (var rx = rightStart; rx <= endCol; rx++) queueTilemapCell(rl2, rx, ry);
                     }
                 }
             }
@@ -400,7 +430,7 @@ window.AargonTilemapFloor = (function () {
                     for (var tl = 0; tl <= maxLayer; tl++) {
                         if (tilemapIsHidden(hidden, tl)) continue;
                         for (var ty = startRow; ty <= topEnd; ty++) {
-                            for (var tx = midStartX; tx <= midEndX; tx++) addCell(tl, tx, ty);
+                            for (var tx = midStartX; tx <= midEndX; tx++) queueTilemapCell(tl, tx, ty);
                         }
                     }
                 }
@@ -409,7 +439,7 @@ window.AargonTilemapFloor = (function () {
                     for (var bl = 0; bl <= maxLayer; bl++) {
                         if (tilemapIsHidden(hidden, bl)) continue;
                         for (var by = bottomStart; by <= endRow; by++) {
-                            for (var bx = midStartX; bx <= midEndX; bx++) addCell(bl, bx, by);
+                            for (var bx = midStartX; bx <= midEndX; bx++) queueTilemapCell(bl, bx, by);
                         }
                     }
                 }
@@ -3458,6 +3488,7 @@ window.AargonTilemapFloor = (function () {
                 tilesetTextures: tilesetTextureCache.size,
                 builds: tilemapBuilds,
                 fullBuilds: tilemapFullBuilds,
+                queue: tilemapAddQueue.length,
                 sig: lastTilemapSig,
                 filter: lastFilterMode
             };
