@@ -5,6 +5,12 @@
 // If anything fails, renderFrame() returns false and Canvas2D
 // keeps drawing the floor as fallback.
 // =========================================================
+// Proof of concept: ?tilemap=1 draws the floor directly from the tileset
+// atlas (visible tile sprites) instead of baking 512x512 chunk canvases.
+window.AargonTilemapFloor = (function () {
+    try { return new URLSearchParams(window.location.search).get('tilemap') === '1'; }
+    catch (e) { return false; }
+})();
 (function () {
     'use strict';
 
@@ -99,6 +105,18 @@
     var dirty = true;
     var lastFilterMode = 'nearest';
 
+    // Tilemap PoC (window.AargonTilemapFloor): visible tile sprites read
+    // directly from the tileset images. No 512x512 canvases, no per-chunk
+    // texture uploads.
+    var tileFloorSprites = [];
+    var tileOverheadSprites = [];
+    var tileFloorUsed = 0;
+    var tileOverheadUsed = 0;
+    var tileTextureCache = new Map();
+    var tilesetTextureCache = new Map();
+    var lastTilemapSig = '';
+    var lastTilemapBuild = 0;
+
     function floorChunks() {
         return window.AargonFloorChunks || null;
     }
@@ -132,6 +150,156 @@
                 if (rec && rec.texture && rec.texture.source) rec.texture.source.scaleMode = mode;
             });
         }
+    }
+
+    // ---------------------------------------------------------
+    // Tilemap PoC: visible tile sprites from the tileset atlas.
+    // ---------------------------------------------------------
+    function tilemapTexture(tileId) {
+        if (tileId === undefined || tileId === null) return null;
+        var cached = tileTextureCache.get(tileId);
+        if (cached) return cached;
+        var ts = null;
+        try { ts = (typeof getTilesetData === 'function') ? getTilesetData(tileId) : null; } catch (e) { ts = null; }
+        if (!ts || !ts.img || !ts.img.complete || !ts.img.naturalWidth) return null;
+        var TS = tileSizeRef();
+        var base = tilesetTextureCache.get(ts.img);
+        if (!base) {
+            base = PIXI.Texture.from(ts.img);
+            base.source.scaleMode = lastFilterMode;
+            tilesetTextureCache.set(ts.img, base);
+        }
+        var perRow = Math.floor(ts.img.width / TS);
+        if (perRow < 1) return null;
+        var sx = (ts.localId % perRow) * TS;
+        var sy = Math.floor(ts.localId / perRow) * TS;
+        var tex = null;
+        try {
+            tex = new PIXI.Texture({ source: base.source, frame: new PIXI.Rectangle(sx, sy, TS, TS) });
+        } catch (e) {
+            tex = null;
+        }
+        if (!tex) return null;
+        tileTextureCache.set(tileId, tex);
+        return tex;
+    }
+
+    function tilemapSprite(isOverhead, index) {
+        var pool = isOverhead ? tileOverheadSprites : tileFloorSprites;
+        var sprite = pool[index];
+        if (!sprite) {
+            sprite = new PIXI.Sprite();
+            sprite.visible = false;
+            (isOverhead ? overheadLayer : chunkLayer).addChild(sprite);
+            pool[index] = sprite;
+        }
+        return sprite;
+    }
+
+    function assignTilemapSprite(sprite, td, gx, gy, l, editor, activeLayer) {
+        var tex = tilemapTexture(td.tileId);
+        if (!tex) return false;
+        var TS = tileSizeRef();
+        sprite.texture = tex;
+        var rot = Number(td.rotation) || 0;
+        if (rot) {
+            sprite.anchor.set(0.5);
+            sprite.rotation = rot * Math.PI / 180;
+            sprite.position.set(gx * TS + TS / 2, gy * TS + TS / 2);
+        } else {
+            sprite.anchor.set(0);
+            sprite.rotation = 0;
+            sprite.position.set(gx * TS, gy * TS);
+        }
+        sprite.alpha = editor ? ((l === activeLayer) ? 1 : 0.3) : 1;
+        sprite.visible = true;
+        return true;
+    }
+
+    function applyTilemapFilter(zoom) {
+        var mode = chunkFilterMode(zoom);
+        if (mode === lastFilterMode) return;
+        lastFilterMode = mode;
+        tilesetTextureCache.forEach(function (base) {
+            if (base && base.source) base.source.scaleMode = mode;
+        });
+    }
+
+    function syncTilemap(state) {
+        if (window.mapStreamExpected && !window.mapStreamDone) return;
+        var map = worldMapRef();
+        if (!map) return;
+        var w = Math.max(1, Number(state.screenW) || window.innerWidth);
+        var h = Math.max(1, Number(state.screenH) || window.innerHeight);
+        var zoom = Math.max(0.1, Number(state.zoom) || 1);
+        var worldX = Number(state.worldX) || 0;
+        var worldY = Number(state.worldY) || 0;
+        var TS = tileSizeRef();
+        var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - 2;
+        var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + 2;
+        var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - 2;
+        var endRow = Math.floor((worldY + (h / zoom / 2)) / TS) + 2;
+
+        var ed = state.editor || null;
+        var editor = !!(ed && window.AargonEditorPixiActive);
+        var hidden = editor ? ed.hiddenLayers : null;
+        var activeLayer = editor ? Number(ed.activeLayer) : -1;
+        var hiddenSig = '';
+        if (hidden) {
+            try {
+                hiddenSig = (typeof hidden.has === 'function')
+                    ? Array.from(hidden).sort(function (a, b) { return a - b; }).join(',')
+                    : String(hidden);
+            } catch (e) { hiddenSig = ''; }
+        }
+        var mapRev = window.AargonWorldMapRevision || 0;
+        var sig = startCol + ',' + endCol + ',' + startRow + ',' + endRow + '|' + zoom + '|' + mapRev + '|' +
+            (editor ? (activeLayer + ':' + hiddenSig) : '');
+        var now = performance.now();
+        if (sig === lastTilemapSig && (now - lastTilemapBuild) < 500) return;
+        if (sig !== lastTilemapSig && (now - lastTilemapBuild) < 60) return;
+
+        function isHidden(l) {
+            if (!hidden) return false;
+            if (typeof hidden.has === 'function') return hidden.has(l);
+            if (Array.isArray(hidden)) return hidden.indexOf(l) !== -1;
+            return false;
+        }
+
+        var floorUsed = 0;
+        var overUsed = 0;
+        for (var l = 0; l <= 7; l++) {
+            if (isHidden(l)) continue;
+            for (var gy = startRow; gy <= endRow; gy++) {
+                for (var gx = startCol; gx <= endCol; gx++) {
+                    var td = map.get(mapKeyRef(gx, gy, l));
+                    if (!td) continue;
+                    var s = tilemapSprite(false, floorUsed);
+                    if (assignTilemapSprite(s, td, gx, gy, l, editor, activeLayer)) floorUsed++;
+                    else s.visible = false;
+                }
+            }
+        }
+        var maxLayer = editor ? 15 : 14;
+        for (var lo = 8; lo <= maxLayer; lo++) {
+            if (isHidden(lo)) continue;
+            for (var oy = startRow; oy <= endRow; oy++) {
+                for (var ox = startCol; ox <= endCol; ox++) {
+                    var otd = map.get(mapKeyRef(ox, oy, lo));
+                    if (!otd) continue;
+                    var os = tilemapSprite(true, overUsed);
+                    if (assignTilemapSprite(os, otd, ox, oy, lo, editor, activeLayer)) overUsed++;
+                    else os.visible = false;
+                }
+            }
+        }
+        for (var i = floorUsed; i < tileFloorSprites.length; i++) tileFloorSprites[i].visible = false;
+        for (var j = overUsed; j < tileOverheadSprites.length; j++) tileOverheadSprites[j].visible = false;
+        tileFloorUsed = floorUsed;
+        tileOverheadUsed = overUsed;
+        lastTilemapSig = sig;
+        lastTilemapBuild = now;
+        dirty = true;
     }
 
     // Pixi only uploads a texture when its sprite becomes visible. A 512x512
@@ -2969,6 +3137,16 @@
 
     function checkReady() {
         if (ready || failed) return ready;
+        if (window.AargonTilemapFloor) {
+            ready = true;
+            fxReady = true;
+            weatherReady = true;
+            overheadReady = true;
+            dirty = true;
+            document.body.classList.add('pixi-world-active');
+            console.info('[AargonPixiWorld] ready — tilemap floor');
+            return ready;
+        }
         var chunks = floorChunks();
         if (chunks && chunks.size > 0) {
             syncChunks();
@@ -3001,12 +3179,17 @@
                 dirty = true;
             }
 
-            syncChunks();
-            syncOverheadChunks();
-            applyChunkFilter(zoom);
-            if (!warmBoostUntil) warmBoostUntil = performance.now() + 3000;
-            var warmLimit = (performance.now() < warmBoostUntil) ? 4 : ((typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 1 : 2);
-            processWarmQueue(warmLimit);
+            if (window.AargonTilemapFloor) {
+                syncTilemap(state);
+                applyTilemapFilter(zoom);
+            } else {
+                syncChunks();
+                syncOverheadChunks();
+                applyChunkFilter(zoom);
+                if (!warmBoostUntil) warmBoostUntil = performance.now() + 3000;
+                var warmLimit = (performance.now() < warmBoostUntil) ? 4 : ((typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 1 : 2);
+                processWarmQueue(warmLimit);
+            }
             syncProps();
             syncEntities();
             syncCompanions();
@@ -3127,6 +3310,19 @@
                 warmed: warmedCount,
                 filter: lastFilterMode,
                 initSource: !!(app && app.renderer && app.renderer.texture && typeof app.renderer.texture.initSource === 'function')
+            };
+        },
+        debugTilemap: function () {
+            return {
+                enabled: !!window.AargonTilemapFloor,
+                floorSprites: tileFloorUsed,
+                overheadSprites: tileOverheadUsed,
+                floorPool: tileFloorSprites.length,
+                overheadPool: tileOverheadSprites.length,
+                tileTextures: tileTextureCache.size,
+                tilesetTextures: tilesetTextureCache.size,
+                sig: lastTilemapSig,
+                filter: lastFilterMode
             };
         }
     };

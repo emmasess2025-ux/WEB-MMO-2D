@@ -3054,7 +3054,7 @@ function _real_update(currentTime) {
         const editorSig = String((typeof activeLayer !== 'undefined') ? activeLayer : -1) + '|' +
             ((typeof hiddenLayers !== 'undefined') ? Array.from(hiddenLayers).sort((a, b) => a - b).join(',') : '');
         window.__editorPixiSig = editorSig;
-        ensureEditorPixiChunks(renderWorldX, renderWorldY, editorSig);
+        if (!window.AargonTilemapFloor) ensureEditorPixiChunks(renderWorldX, renderWorldY, editorSig);
         window.__editorPixiPrev = true;
     } else {
         window.AargonEditorPixiActive = false;
@@ -3329,6 +3329,7 @@ function _real_update(currentTime) {
         // The prefetch ring means a visible chunk is almost always baked
         // before the player can walk into it, so no frame ever eats a
         // multi-chunk synchronous bake again.
+        if (!window.AargonTilemapFloor) {
         scheduleChunkBaking(minCX, maxCX, minCY, maxCY);
         runBakeBudget();
         evictDistantChunks(minCX, maxCX, minCY, maxCY, false);
@@ -3365,6 +3366,7 @@ function _real_update(currentTime) {
             }
             if (bulk) window.AargonBakeCatchupUntil = 0;
         }
+        } // !AargonTilemapFloor
 
         ctx.imageSmoothingEnabled = false;
 
