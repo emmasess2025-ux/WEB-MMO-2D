@@ -110,6 +110,7 @@ window.AargonTilemapFloor = (function () {
     // texture uploads.
     var tilemapLayers = null;
     var tilemapBounds = null;
+    var tilemapRemoveBounds = null;
     var tilemapMapRev = -1;
     var tilemapEditorSig = '';
     var tileTextureCache = new Map();
@@ -269,30 +270,43 @@ window.AargonTilemapFloor = (function () {
         tilemapAddQueue.length = 0;
         tilemapQueued.clear();
         tilemapBounds = null;
+        tilemapRemoveBounds = null;
     }
 
-    function queueTilemapCell(l, gx, gy) {
+    function tilemapRemoveBand(x0, x1, y0, y1, maxLayer) {
+        if (x1 < x0 || y1 < y0) return;
+        for (var l = 0; l <= maxLayer; l++) {
+            for (var y = y0; y <= y1; y++) {
+                for (var x = x0; x <= x1; x++) tilemapRemove(l, x + ',' + y);
+            }
+        }
+    }
+
+    function queueTilemapCell(l, gx, gy, map) {
         var st = tilemapLayers[l];
         if (!st) return;
         var key = gx + ',' + gy;
         if (st.used.has(key)) return;
         var qk = l + ':' + key;
         if (tilemapQueued.has(qk)) return;
+        var td = map.get(mapKeyRef(gx, gy, l));
+        if (!td) return;
         tilemapQueued.add(qk);
-        tilemapAddQueue.push({ l: l, gx: gx, gy: gy, qk: qk });
+        tilemapAddQueue.push({ l: l, gx: gx, gy: gy, td: td, qk: qk });
     }
 
-    function processTilemapQueue(map) {
+    function processTilemapQueue() {
         if (!tilemapAddQueue.length) return;
-        var budget = (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 120 : 160;
-        while (budget-- > 0 && tilemapAddQueue.length) {
+        var budgetMs = (typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 2 : 3;
+        var t0 = performance.now();
+        while (tilemapAddQueue.length && (performance.now() - t0) < budgetMs) {
             var job = tilemapAddQueue.shift();
             tilemapQueued.delete(job.qk);
-            if (!tilemapBounds) continue;
-            if (job.gx < tilemapBounds.startCol || job.gx > tilemapBounds.endCol ||
-                job.gy < tilemapBounds.startRow || job.gy > tilemapBounds.endRow) continue;
-            var td = map.get(mapKeyRef(job.gx, job.gy, job.l));
-            if (td) tilemapPlace(job.l, job.gx, job.gy, td);
+            var keep = tilemapRemoveBounds;
+            if (!keep) continue;
+            if (job.gx < keep.startCol || job.gx > keep.endCol ||
+                job.gy < keep.startRow || job.gy > keep.endRow) continue;
+            if (job.td) tilemapPlace(job.l, job.gx, job.gy, job.td);
         }
     }
 
@@ -314,6 +328,8 @@ window.AargonTilemapFloor = (function () {
     }
 
     function applyTilemapFilter(zoom) {
+        // Integer zoom -> nearest (crisp, no grid seams).
+        // Fractional zoom -> linear (smooth while pinch-zooming).
         var mode = chunkFilterMode(zoom);
         if (mode === lastFilterMode) return;
         lastFilterMode = mode;
@@ -333,18 +349,30 @@ window.AargonTilemapFloor = (function () {
         if (window.mapStreamExpected && !window.mapStreamDone) return;
         var map = worldMapRef();
         if (!map) return;
-        processTilemapQueue(map);
+        processTilemapQueue();
         var w = Math.max(1, Number(state.screenW) || window.innerWidth);
         var h = Math.max(1, Number(state.screenH) || window.innerHeight);
         var zoom = Math.max(0.1, Number(state.zoom) || 1);
         var worldX = Number(state.worldX) || 0;
         var worldY = Number(state.worldY) || 0;
         var TS = tileSizeRef();
-        var MARGIN = 6;
-        var startCol = Math.floor((worldX - (w / zoom / 2)) / TS) - MARGIN;
-        var endCol = Math.floor((worldX + (w / zoom / 2)) / TS) + MARGIN;
-        var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - MARGIN;
-        var endRow = Math.floor((worldY + (h / zoom / 2)) / TS) + MARGIN;
+        // Build a 12-tile ring ahead/behind; keep a 16-tile ring cached.
+        // Walking back and forth inside that ring reuses sprites instead of
+        // queueing/removing the same rows again.
+        var ADD_MARGIN = 4;
+        var REMOVE_MARGIN = 8;
+        var viewStartCol = (worldX - (w / zoom / 2)) / TS;
+        var viewEndCol = (worldX + (w / zoom / 2)) / TS;
+        var viewStartRow = (worldY - (h / zoom / 2)) / TS;
+        var viewEndRow = (worldY + (h / zoom / 2)) / TS;
+        var startCol = Math.floor(viewStartCol) - ADD_MARGIN;
+        var endCol = Math.floor(viewEndCol) + ADD_MARGIN;
+        var startRow = Math.floor(viewStartRow) - ADD_MARGIN;
+        var endRow = Math.floor(viewEndRow) + ADD_MARGIN;
+        var removeStartCol = Math.floor(viewStartCol) - REMOVE_MARGIN;
+        var removeEndCol = Math.floor(viewEndCol) + REMOVE_MARGIN;
+        var removeStartRow = Math.floor(viewStartRow) - REMOVE_MARGIN;
+        var removeEndRow = Math.floor(viewEndRow) + REMOVE_MARGIN;
 
         var ed = state.editor || null;
         var editor = !!(ed && window.AargonEditorPixiActive);
@@ -389,18 +417,15 @@ window.AargonTilemapFloor = (function () {
             tilemapEditorSig = editorSig;
         } else {
             var old = tilemapBounds;
-            // Remove cells that left the window.
-            for (var rl = 0; rl <= maxLayer; rl++) {
-                var st = tilemapLayers[rl];
-                if (!st) continue;
-                var keys = Array.from(st.used.keys());
-                for (var ki = 0; ki < keys.length; ki++) {
-                    var k = keys[ki];
-                    var p = k.split(',');
-                    var kgx = Number(p[0]);
-                    var kgy = Number(p[1]);
-                    if (kgx < startCol || kgx > endCol || kgy < startRow || kgy > endRow) tilemapRemove(rl, k);
-                }
+            // Remove only the bands that left the larger keep ring.
+            var oldR = tilemapRemoveBounds;
+            if (oldR) {
+                if (removeStartCol > oldR.startCol) tilemapRemoveBand(oldR.startCol, removeStartCol - 1, oldR.startRow, oldR.endRow, maxLayer);
+                if (removeEndCol < oldR.endCol) tilemapRemoveBand(removeEndCol + 1, oldR.endCol, oldR.startRow, oldR.endRow, maxLayer);
+                var rx0 = Math.max(removeStartCol, oldR.startCol);
+                var rx1 = Math.min(removeEndCol, oldR.endCol);
+                if (removeStartRow > oldR.startRow) tilemapRemoveBand(rx0, rx1, oldR.startRow, removeStartRow - 1, maxLayer);
+                if (removeEndRow < oldR.endRow) tilemapRemoveBand(rx0, rx1, removeEndRow + 1, oldR.endRow, maxLayer);
             }
             // Add only the new left/right columns.
             var leftEnd = Math.min(endCol, old.startCol - 1);
@@ -408,7 +433,7 @@ window.AargonTilemapFloor = (function () {
                 for (var ll = 0; ll <= maxLayer; ll++) {
                     if (tilemapIsHidden(hidden, ll)) continue;
                     for (var ly = startRow; ly <= endRow; ly++) {
-                        for (var lx = startCol; lx <= leftEnd; lx++) queueTilemapCell(ll, lx, ly);
+                        for (var lx = startCol; lx <= leftEnd; lx++) queueTilemapCell(ll, lx, ly, map);
                     }
                 }
             }
@@ -417,7 +442,7 @@ window.AargonTilemapFloor = (function () {
                 for (var rl2 = 0; rl2 <= maxLayer; rl2++) {
                     if (tilemapIsHidden(hidden, rl2)) continue;
                     for (var ry = startRow; ry <= endRow; ry++) {
-                        for (var rx = rightStart; rx <= endCol; rx++) queueTilemapCell(rl2, rx, ry);
+                        for (var rx = rightStart; rx <= endCol; rx++) queueTilemapCell(rl2, rx, ry, map);
                     }
                 }
             }
@@ -430,7 +455,7 @@ window.AargonTilemapFloor = (function () {
                     for (var tl = 0; tl <= maxLayer; tl++) {
                         if (tilemapIsHidden(hidden, tl)) continue;
                         for (var ty = startRow; ty <= topEnd; ty++) {
-                            for (var tx = midStartX; tx <= midEndX; tx++) queueTilemapCell(tl, tx, ty);
+                            for (var tx = midStartX; tx <= midEndX; tx++) queueTilemapCell(tl, tx, ty, map);
                         }
                     }
                 }
@@ -439,13 +464,14 @@ window.AargonTilemapFloor = (function () {
                     for (var bl = 0; bl <= maxLayer; bl++) {
                         if (tilemapIsHidden(hidden, bl)) continue;
                         for (var by = bottomStart; by <= endRow; by++) {
-                            for (var bx = midStartX; bx <= midEndX; bx++) queueTilemapCell(bl, bx, by);
+                            for (var bx = midStartX; bx <= midEndX; bx++) queueTilemapCell(bl, bx, by, map);
                         }
                     }
                 }
             }
         }
         tilemapBounds = { startCol: startCol, endCol: endCol, startRow: startRow, endRow: endRow };
+        tilemapRemoveBounds = { startCol: removeStartCol, endCol: removeEndCol, startRow: removeStartRow, endRow: removeEndRow };
         if (tilemapNeedsRetry) tilemapRefreshUsed(map);
         lastTilemapSig = sig;
         lastTilemapBuild = now;
@@ -3367,9 +3393,7 @@ window.AargonTilemapFloor = (function () {
             var camX = (w / 2) - (worldX * zoom);
             var camY = (h / 2) - (worldY * zoom);
             if (window.AargonTilemapFloor) {
-                // Thousands of small tile sprites sample their atlas at
-                // subpixel positions and visibly tremble. Snap the camera to
-                // whole screen pixels in tilemap mode.
+                // Whole-pixel camera: crisp tiles and no subpixel shimmer.
                 camX = Math.round(camX);
                 camY = Math.round(camY);
             }
