@@ -867,6 +867,7 @@ const worldMap = new Map();
             for (const key of worldMap.keys()) markKeyDirty(key);
         }
         chunkTileKeys.clear();
+        window.AargonTilemapReset = true;
         return originalClear();
     };
 })();
