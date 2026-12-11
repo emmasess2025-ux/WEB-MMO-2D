@@ -545,7 +545,7 @@ window.finishGuide = function () {
     if (typeof zoomLevel !== 'undefined') {
         const minZ = (typeof MIN_ZOOM !== 'undefined') ? MIN_ZOOM : 1;
         const maxZ = (typeof MAX_ZOOM !== 'undefined') ? MAX_ZOOM : 3;
-        zoomLevel = Math.max(minZ, Math.min(maxZ, Math.round(normalZoom || 2)));
+        zoomLevel = Math.max(minZ, Math.min(maxZ, normalZoom || 2));
     }
     window._guideNormalZoom = undefined;
     window.cinematicLock = false;
@@ -3339,22 +3339,31 @@ function _real_update(currentTime) {
         let missingChunks = 0;
         for (let cy = minCY; cy <= maxCY; cy++) {
             for (let cx = minCX; cx <= maxCX; cx++) {
-                if (!floorChunks.has(`${cx},${cy}`)) missingChunks++;
+                const key = `${cx},${cy}`;
+                if (!floorChunks.has(key)) { missingChunks++; continue; }
+                // Overhead (buildings) can also pop in as a square. Use the
+                // cheap flag; building the dense index here was the jitter.
+                if (window.AargonChunkHasOverhead && window.AargonChunkHasOverhead.get(key) && !overheadChunks.has(key)) missingChunks++;
             }
         }
-        // Only right after spawn/teleport/load. Mid-walk we use the prefetch
-        // ring + budget, so crossing a chunk border never bakes 12 chunks in
-        // one frame (which was the micro-jitter the player felt).
-        if (missingChunks > 3 && performance.now() < (window.AargonBakeCatchupUntil || 0)) {
-            window.AargonBakeCatchupUntil = 0;
+        // Never leave a visible chunk missing: that is the big square that
+        // pops in while walking. During normal play bake max ONE visible
+        // chunk per frame; after spawn/teleport allow the full catch-up.
+        if (missingChunks > 0) {
+            const bulk = performance.now() < (window.AargonBakeCatchupUntil || 0);
+            const maxBake = bulk ? 12 : 1;
             let caughtUp = 0;
-            for (let cy = minCY; cy <= maxCY && caughtUp < 12; cy++) {
-                for (let cx = minCX; cx <= maxCX && caughtUp < 12; cx++) {
-                    if (floorChunks.has(`${cx},${cy}`)) continue;
+            for (let cy = minCY; cy <= maxCY && caughtUp < maxBake; cy++) {
+                for (let cx = minCX; cx <= maxCX && caughtUp < maxBake; cx++) {
+                    const key = `${cx},${cy}`;
+                    const floorMissing = !floorChunks.has(key);
+                    const overheadMissing = !!(window.AargonChunkHasOverhead && window.AargonChunkHasOverhead.get(key) && !overheadChunks.has(key));
+                    if (!floorMissing && !overheadMissing) continue;
                     rebakeChunk(cx, cy);
                     caughtUp++;
                 }
             }
+            if (bulk) window.AargonBakeCatchupUntil = 0;
         }
 
         ctx.imageSmoothingEnabled = false;

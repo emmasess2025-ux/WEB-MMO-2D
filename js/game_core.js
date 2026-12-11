@@ -463,14 +463,26 @@ const CHUNK_INDEX_CAP = 400;      // chunks kept in the dense index (a few MB)
 
 // chunkKey -> { count, px, py, layer, tileId, rot, hasOverhead }
 const chunkTileIndex = new Map();
+// Cheap per-chunk flag used by the render loop; building the dense index on
+// every visible chunk each frame was a huge synchronous cost (hundreds of ms).
+const chunkHasOverhead = new Map();
+window.AargonChunkHasOverhead = chunkHasOverhead;
+// chunkKey -> Set(tileKey). Maintained as tiles arrive, so a bake does not
+// have to scan all 32x32x16 possible cells (16,384 Map.get per chunk).
+const chunkTileKeys = new Map();
+window.AargonChunkTileKeys = chunkTileKeys;
 
 function invalidateChunkIndex(cx, cy) {
-    chunkTileIndex.delete(`${cx},${cy}`);
+    const key = `${cx},${cy}`;
+    chunkTileIndex.delete(key);
+    chunkHasOverhead.delete(key);
 }
 
 // Called when the whole world is replaced (planet change / reload).
 function resetChunkWorldCache() {
     chunkTileIndex.clear();
+    chunkHasOverhead.clear();
+    chunkTileKeys.clear();
     if (typeof chunkSchedulerReset === 'function') chunkSchedulerReset();
 }
 
@@ -489,42 +501,52 @@ function getChunkTileIndex(cx, cy) {
     const startX = cx * CHUNK_SIZE;
     const startY = cy * CHUNK_SIZE;
 
-    // Staging arrays: allocated once per chunk build, then frozen into typed arrays.
-    const px = [], py = [], layer = [], tileId = [], rot = [];
+    // Flat per-layer buckets: [px,py,tileId,rot, ...]. No per-tile objects,
+    // no sort, no worldMap lookups when the tracked entries are available.
+    const buckets = [];
+    let count = 0;
     let hasOverhead = false;
 
-    // Cell-major, then layer — EXACTLY the order the original bake nested its
-    // loops (r -> c -> l), so the draw sequence and any layer occlusion stay
-    // pixel-identical. Do not "optimise" this into layer-major.
-    for (let r = 0; r < CHUNK_SIZE; r++) {
-        const wy = startY + r;
-        const pyTile = r * TILE_SIZE;
-        for (let c = 0; c < CHUNK_SIZE; c++) {
-            const wx = startX + c;
-            const pxTile = c * TILE_SIZE;
-            for (let l = 0; l < LAYERS_TOTAL; l++) {
-                const td = worldMap.get(`${wx},${wy},${l}`);
-                if (!td) continue;
-                px.push(pxTile);
-                py.push(pyTile);
-                layer.push(l);
-                tileId.push(td.tileId);
-                rot.push(td.rotation || 0);
-                if (l >= CHUNK_OVERHEAD_LAYER) hasOverhead = true;
+    const tracked = chunkTileKeys.get(chunkKey);
+    if (tracked && tracked.size) {
+        for (const e of tracked.values()) {
+            const td = e.value;
+            if (!td) continue;
+            const c = e.x - startX;
+            const r = e.y - startY;
+            if (c < 0 || c >= CHUNK_SIZE || r < 0 || r >= CHUNK_SIZE) continue;
+            if (!buckets[e.l]) buckets[e.l] = [];
+            buckets[e.l].push(c * TILE_SIZE, r * TILE_SIZE, td.tileId, td.rotation || 0);
+            count++;
+            if (e.l >= CHUNK_OVERHEAD_LAYER) hasOverhead = true;
+        }
+    } else {
+        // Fallback for safety: scan the chunk cell by cell.
+        for (let r = 0; r < CHUNK_SIZE; r++) {
+            const wy = startY + r;
+            const pyTile = r * TILE_SIZE;
+            for (let c = 0; c < CHUNK_SIZE; c++) {
+                const wx = startX + c;
+                const pxTile = c * TILE_SIZE;
+                for (let l = 0; l < LAYERS_TOTAL; l++) {
+                    const td = worldMap.get(`${wx},${wy},${l}`);
+                    if (!td) continue;
+                    if (!buckets[l]) buckets[l] = [];
+                    buckets[l].push(pxTile, pyTile, td.tileId, td.rotation || 0);
+                    count++;
+                    if (l >= CHUNK_OVERHEAD_LAYER) hasOverhead = true;
+                }
             }
         }
     }
 
     const entry = {
-        count: px.length,
-        px: Uint16Array.from(px),
-        py: Uint16Array.from(py),
-        layer: Uint8Array.from(layer),
-        tileId: Int32Array.from(tileId),
-        rot: Int16Array.from(rot),
+        count: count,
+        buckets: buckets,
         hasOverhead: hasOverhead
     };
     chunkTileIndex.set(chunkKey, entry);
+    chunkHasOverhead.set(chunkKey, hasOverhead);
     return entry;
 }
 
@@ -544,7 +566,7 @@ function markChunkDirty(tileX, tileY) {
 // wall-clock milliseconds per frame, and pre-baked in a ring
 // AHEAD of the camera so the player never arrives first.
 // =========================================================
-const CHUNK_PREFETCH_RING = 2;     // extra chunks baked ahead of the viewport
+const CHUNK_PREFETCH_RING = 3;     // extra chunks baked ahead of the viewport
 const MAX_FLOOR_CHUNKS = 80;       // 512×512 canvases ≈ 1 MB each
 const MAX_OVERHEAD_CHUNKS = 48;
 
@@ -721,8 +743,9 @@ function rebakeChunk(cx, cy) {
     let lastTileId = -1;
     let lastTs = null;
 
-    for (let i = 0; i < idx.count; i++) {
-        const l = idx.layer[i];
+    for (let l = 0; l < idx.buckets.length; l++) {
+        const arr = idx.buckets[l];
+        if (!arr || !arr.length) continue;
         if (l > maxBakeLayer) continue;
         if (editorPixiBake && hiddenLayerSet && hiddenLayerSet.has(l)) continue;
         const targetCtx = (l >= CHUNK_OVERHEAD_LAYER) ? oCtx : fCtx;
@@ -733,36 +756,35 @@ function rebakeChunk(cx, cy) {
             targetCtx.globalAlpha = 1;
         }
 
-        // Consecutive tiles usually share a tileset — memoise the lookup.
-        const id = idx.tileId[i];
-        if (id !== lastTileId) {
-            lastTs = getTilesetData(id);
-            lastTileId = id;
-        }
-        const tsData = lastTs;
-        if (!tsData || !tsData.img) continue;
+        for (let i = 0; i < arr.length; i += 4) {
+            const drawX = arr[i];
+            const drawY = arr[i + 1];
+            const id = arr[i + 2];
+            if (id !== lastTileId) {
+                lastTs = getTilesetData(id);
+                lastTileId = id;
+            }
+            const tsData = lastTs;
+            if (!tsData || !tsData.img) continue;
 
-        const tilesPerRow = Math.floor(tsData.img.width / TILE_SIZE);
-        if (tilesPerRow < 1) continue;   // still decoding
+            const tilesPerRow = Math.floor(tsData.img.width / TILE_SIZE);
+            if (tilesPerRow < 1) continue;   // still decoding
 
-        const sx = (tsData.localId % tilesPerRow) * TILE_SIZE;
-        const sy = Math.floor(tsData.localId / tilesPerRow) * TILE_SIZE;
+            const sx = (tsData.localId % tilesPerRow) * TILE_SIZE;
+            const sy = Math.floor(tsData.localId / tilesPerRow) * TILE_SIZE;
+            const tileRot = arr[i + 3];
 
-        const drawX = idx.px[i];
-        const drawY = idx.py[i];
-
-        const tileRot = idx.rot[i];
-
-        if (tileRot !== 0) {
-            targetCtx.save();
-            targetCtx.translate(drawX + TILE_SIZE / 2, drawY + TILE_SIZE / 2);
-            targetCtx.rotate(tileRot * Math.PI / 180);
-            targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
-                -TILE_SIZE / 2, -TILE_SIZE / 2, TILE_SIZE, TILE_SIZE);
-            targetCtx.restore();
-        } else {
-            targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
-                drawX, drawY, TILE_SIZE, TILE_SIZE);
+            if (tileRot !== 0) {
+                targetCtx.save();
+                targetCtx.translate(drawX + TILE_SIZE / 2, drawY + TILE_SIZE / 2);
+                targetCtx.rotate(tileRot * Math.PI / 180);
+                targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
+                    -TILE_SIZE / 2, -TILE_SIZE / 2, TILE_SIZE, TILE_SIZE);
+                targetCtx.restore();
+            } else {
+                targetCtx.drawImage(tsData.img, sx, sy, TILE_SIZE, TILE_SIZE,
+                    drawX, drawY, TILE_SIZE, TILE_SIZE);
+            }
         }
     }
 
@@ -787,6 +809,37 @@ const worldMap = new Map();
     const originalDelete = worldMap.delete.bind(worldMap);
     const originalClear = worldMap.clear.bind(worldMap);
 
+    function chunkKeyOf(key) {
+        const parts = String(key).split(',');
+        const x = Number(parts[0]);
+        const y = Number(parts[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        return `${Math.floor(x / CHUNK_SIZE)},${Math.floor(y / CHUNK_SIZE)}`;
+    }
+
+    function trackTile(key, value) {
+        const parts = String(key).split(',');
+        const x = Number(parts[0]);
+        const y = Number(parts[1]);
+        const l = Number(parts[2]) || 0;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const ck = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(y / CHUNK_SIZE)}`;
+        let entries = chunkTileKeys.get(ck);
+        if (!entries) { entries = new Map(); chunkTileKeys.set(ck, entries); }
+        const existing = entries.get(key);
+        if (existing) existing.value = value;
+        else entries.set(String(key), { x: x, y: y, l: l, value: value });
+    }
+
+    function untrackTile(key) {
+        const ck = chunkKeyOf(key);
+        if (!ck) return;
+        const entries = chunkTileKeys.get(ck);
+        if (!entries) return;
+        entries.delete(String(key));
+        if (!entries.size) chunkTileKeys.delete(ck);
+    }
+
     function markKeyDirty(key) {
         window.AargonWorldMapRevision = (window.AargonWorldMapRevision || 0) + 1;
         if (typeof editMode === 'undefined' || !editMode) return;
@@ -799,11 +852,13 @@ const worldMap = new Map();
 
     worldMap.set = function (key, value) {
         const result = originalSet(key, value);
+        trackTile(key, value);
         markKeyDirty(key);
         return result;
     };
     worldMap.delete = function (key) {
         const result = originalDelete(key);
+        untrackTile(key);
         markKeyDirty(key);
         return result;
     };
@@ -811,6 +866,7 @@ const worldMap = new Map();
         if (typeof editMode !== 'undefined' && editMode) {
             for (const key of worldMap.keys()) markKeyDirty(key);
         }
+        chunkTileKeys.clear();
         return originalClear();
     };
 })();
@@ -929,8 +985,9 @@ window.addEventListener('contextmenu', function (e) {
 let zoomLevel = 2;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
-const ZOOM_STEP = 1;
+const ZOOM_STEP = 0.1;
 let initialPinchDistance = null;
+let initialPinchZoom = null;
 
 canvas.addEventListener('touchstart', (e) => {
     // Kills the iOS double-tap magnifier bubble instantly
@@ -942,6 +999,7 @@ canvas.addEventListener('touchstart', (e) => {
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
         );
+        initialPinchZoom = zoomLevel;
     }
 }, { passive: false });
 
@@ -954,15 +1012,10 @@ canvas.addEventListener('touchmove', (e) => {
             e.touches[0].clientY - e.touches[1].clientY
         );
 
-        const pinchDiff = currentDistance - initialPinchDistance;
-
-        // Snap the zoom in or out if fingers moved more than 40 pixels
-        if (pinchDiff > 40 && zoomLevel < MAX_ZOOM) {
-            zoomLevel += ZOOM_STEP;
-            initialPinchDistance = currentDistance;
-        } else if (pinchDiff < -40 && zoomLevel > MIN_ZOOM) {
-            zoomLevel -= ZOOM_STEP;
-            initialPinchDistance = currentDistance;
+        // Continuous pinch zoom (no steps).
+        const ratio = initialPinchDistance > 0 ? (currentDistance / initialPinchDistance) : 1;
+        if (initialPinchZoom != null && Number.isFinite(ratio)) {
+            zoomLevel = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, initialPinchZoom * ratio));
         }
     }
 }, { passive: false });
@@ -970,6 +1023,7 @@ canvas.addEventListener('touchmove', (e) => {
 canvas.addEventListener('touchend', (e) => {
     if (e.touches.length < 2) {
         initialPinchDistance = null;
+        initialPinchZoom = null;
     }
 });
 
@@ -982,11 +1036,11 @@ window.addEventListener('wheel', (e) => {
     const isGameCanvas = target && (target.id === 'pixi-world-canvas' || target.id === 'gameCanvas');
     if (!isGameCanvas) return;
     e.preventDefault();
-    const step = 1;
+    const step = ZOOM_STEP;
     if (e.deltaY < 0) {
-        zoomLevel = Math.min(MAX_ZOOM, Math.round(zoomLevel) + step);
+        zoomLevel = Math.min(MAX_ZOOM, zoomLevel + step);
     } else {
-        zoomLevel = Math.max(MIN_ZOOM, Math.round(zoomLevel) - step);
+        zoomLevel = Math.max(MIN_ZOOM, zoomLevel - step);
     }
 }, { passive: false });
 

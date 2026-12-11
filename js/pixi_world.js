@@ -68,6 +68,7 @@
     var shopLayer = null;
     var shopRecords = new Map();
     var shopsReady = false;
+    var lastShopSig = '';
     var editorOverlayLayer = null;
     var editorZoneGraphics = null;
     var editorCollisionGraphics = null;
@@ -96,6 +97,7 @@
     var lastH = 0;
     var lastRes = 0;
     var dirty = true;
+    var lastFilterMode = 'nearest';
 
     function floorChunks() {
         return window.AargonFloorChunks || null;
@@ -108,6 +110,52 @@
     function chunkVersion(key) {
         var versions = window.AargonChunkVersions;
         return versions ? (versions.get(key) || 0) : 0;
+    }
+
+    // Integer zoom stays crisp (nearest). Fractional zoom uses linear so the
+    // tile grid does not shimmer while walking / pinching.
+    function chunkFilterMode(zoom) {
+        return (Math.abs(Number(zoom) - Math.round(Number(zoom))) < 0.01) ? 'nearest' : 'linear';
+    }
+
+    function applyChunkFilter(zoom) {
+        var mode = chunkFilterMode(zoom);
+        if (mode === lastFilterMode) return;
+        lastFilterMode = mode;
+        if (typeof chunkSprites !== 'undefined' && chunkSprites) {
+            chunkSprites.forEach(function (rec) {
+                if (rec && rec.texture && rec.texture.source) rec.texture.source.scaleMode = mode;
+            });
+        }
+        if (typeof overheadSprites !== 'undefined' && overheadSprites) {
+            overheadSprites.forEach(function (rec) {
+                if (rec && rec.texture && rec.texture.source) rec.texture.source.scaleMode = mode;
+            });
+        }
+    }
+
+    // Pixi only uploads a texture when its sprite becomes visible. A 512x512
+    // upload on a phone is expensive, and it used to land exactly on the frame
+    // the chunk entered the viewport (the square "pop"). Warm prefetched
+    // chunk textures off-screen, a couple per frame, so arrival is free.
+    var warmQueue = [];
+    var warmedCount = 0;
+    var warmBoostUntil = 0;
+    function warmTexture(source) {
+        try {
+            if (!source || !app || !app.renderer || !app.renderer.texture) return;
+            if (typeof app.renderer.texture.initSource === 'function') {
+                app.renderer.texture.initSource(source);
+                warmedCount++;
+            }
+        } catch (e) { }
+    }
+    function queueWarm(source) {
+        if (source) warmQueue.push(source);
+    }
+    function processWarmQueue(limit) {
+        var n = limit || 1;
+        while (n-- > 0 && warmQueue.length) warmTexture(warmQueue.shift());
     }
 
     function chunkPixelSize() {
@@ -1324,6 +1372,14 @@
         var startRow = Math.floor((worldY - (h / zoom / 2)) / TS) - 1;
         var endRow = Math.floor((worldY + (h / zoom / 2)) / TS) + 1;
 
+        // Shops are static world sprites. Re-scanning the viewport every frame
+        // is wasted work; rebuild only when the visible tile range, zoom, map,
+        // or editor layer visibility changes.
+        var shopSig = startCol + ',' + endCol + ',' + startRow + ',' + endRow + '|' + zoom + '|' +
+            (window.AargonWorldMapRevision || 0) + '|' + (window.__editorPixiSig || '');
+        if (shopsReady && shopSig === lastShopSig) return;
+        lastShopSig = shopSig;
+
         var active = new Set();
         var allReady = true;
 
@@ -2266,7 +2322,8 @@
         if (!canvas || !canvas.width || !canvas.height) return null;
 
         var texture = PIXI.Texture.from(canvas);
-        texture.source.scaleMode = 'nearest';
+        texture.source.scaleMode = lastFilterMode;
+        queueWarm(texture.source);
 
         var sprite = new PIXI.Sprite(texture);
         var px = chunkPixelSize();
@@ -2324,7 +2381,8 @@
         if (!canvas || !canvas.width || !canvas.height) return null;
 
         var texture = PIXI.Texture.from(canvas);
-        texture.source.scaleMode = 'nearest';
+        texture.source.scaleMode = lastFilterMode;
+        queueWarm(texture.source);
 
         var sprite = new PIXI.Sprite(texture);
         var px = chunkPixelSize();
@@ -2945,6 +3003,10 @@
 
             syncChunks();
             syncOverheadChunks();
+            applyChunkFilter(zoom);
+            if (!warmBoostUntil) warmBoostUntil = performance.now() + 3000;
+            var warmLimit = (performance.now() < warmBoostUntil) ? 4 : ((typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 1 : 2);
+            processWarmQueue(warmLimit);
             syncProps();
             syncEntities();
             syncCompanions();
@@ -3057,6 +3119,14 @@
                 width: lastW,
                 height: lastH,
                 resolution: lastRes
+            };
+        },
+        debugChunkWarm: function () {
+            return {
+                queued: warmQueue.length,
+                warmed: warmedCount,
+                filter: lastFilterMode,
+                initSource: !!(app && app.renderer && app.renderer.texture && typeof app.renderer.texture.initSource === 'function')
             };
         }
     };

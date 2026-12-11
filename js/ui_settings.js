@@ -433,7 +433,7 @@ window.addEventListener('DOMContentLoaded', () => {
             if (Number.isFinite(requestedZoom)) {
                 const minZ = (typeof MIN_ZOOM !== 'undefined') ? MIN_ZOOM : 1;
                 const maxZ = (typeof MAX_ZOOM !== 'undefined') ? MAX_ZOOM : 3;
-                zoomLevel = Math.max(minZ, Math.min(maxZ, Math.round(requestedZoom)));
+                zoomLevel = Math.max(minZ, Math.min(maxZ, requestedZoom));
                 console.info('[Settings] zoom override = ' + zoomLevel);
             }
         }
