@@ -7,9 +7,15 @@
 // =========================================================
 // Proof of concept: ?tilemap=1 draws the floor directly from the tileset
 // atlas (visible tile sprites) instead of baking 512x512 chunk canvases.
+// Tilemap floor is the default renderer. Use ?tilemap=0 only as a fallback
+// to the old chunk-canvas floor.
 window.AargonTilemapFloor = (function () {
-    try { return new URLSearchParams(window.location.search).get('tilemap') === '1'; }
-    catch (e) { return false; }
+    try {
+        var v = new URLSearchParams(window.location.search).get('tilemap');
+        return v !== '0';
+    } catch (e) {
+        return true;
+    }
 })();
 (function () {
     'use strict';
