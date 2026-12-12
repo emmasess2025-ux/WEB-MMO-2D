@@ -435,9 +435,15 @@ window.AargonTilemapFloor = (function () {
             if (td) tilemapPlace(l, gx, gy, td);
         };
 
-        if (!tilemapBounds || mapRev !== tilemapMapRev || editorSig !== tilemapEditorSig) {
-            // Full build only on first load, planet change, map edits, zoom
-            // editor changes. Never during normal walking.
+        var jumped = false;
+        if (tilemapBounds) {
+            if (Math.abs(startCol - tilemapBounds.startCol) > 6 ||
+                Math.abs(startRow - tilemapBounds.startRow) > 6) jumped = true;
+        }
+        if (!tilemapBounds || jumped || mapRev !== tilemapMapRev || editorSig !== tilemapEditorSig) {
+            // Full build on first load, planet change, map edits, zoom/editor
+            // changes, and teleports/large jumps. The teleport fade covers it.
+            // Never during normal walking (bounds move by one tile).
             tilemapClearAll();
             tilemapFullBuilds++;
             for (var l = 0; l <= maxLayer; l++) {
