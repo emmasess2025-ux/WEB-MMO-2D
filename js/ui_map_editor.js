@@ -398,8 +398,8 @@ const ZONE_DESCRIPTIONS = {
         es: "Zona de NPCs: Área delimitada para aparición y patrullaje de criaturas o NPCs."
     },
     bridge: {
-        en: "Bridge: Each side (N/S/E/W) is a trigger. Entering a 'under' side makes the overhead tiles inside transparent; entering an 'over' side does nothing; leaving restores opacity.",
-        es: "Puente: Cada lado (N/S/E/O) es un trigger. Entrar por un lado 'debajo' vuelve transparente el puente dentro de la zona; entrar por un lado 'encima' no cambia nada; al salir se restaura la opacidad."
+        en: "Bridge: Each side (N/S/E/W) is a trigger. Entering an 'under' side makes the tiles inside the zone on the chosen layers transparent; entering an 'over' side does nothing; leaving restores opacity.",
+        es: "Puente: Cada lado (N/S/E/O) es un trigger. Entrar por un lado 'debajo' vuelve transparentes los tiles dentro de la zona en las capas elegidas; entrar por un lado 'encima' no cambia nada; al salir se restaura la opacidad."
     }
 };
 
@@ -505,6 +505,7 @@ const bridgeSideS = document.getElementById('bridge-side-s');
 const bridgeSideE = document.getElementById('bridge-side-e');
 const bridgeSideW = document.getElementById('bridge-side-w');
 const bridgeOpacityInput = document.getElementById('bridge-opacity');
+const bridgeLayersInput = document.getElementById('bridge-layers');
 const createZoneDimensions = document.getElementById('create-zone-dimensions');
 
 let lastZoneSelection = null;
@@ -652,6 +653,7 @@ if (btnMakeSafeZone) {
         if (bridgeSideE) bridgeSideE.value = 'over';
         if (bridgeSideW) bridgeSideW.value = 'over';
         if (bridgeOpacityInput) bridgeOpacityInput.value = '0.4';
+        if (bridgeLayersInput) bridgeLayersInput.value = String((typeof activeLayer !== 'undefined' ? activeLayer : 8));
 
         const toolbarType = zoneTypeSelect ? zoneTypeSelect.value : 'safe';
         if (modalZoneTypeSelect && toolbarType) {
@@ -734,7 +736,13 @@ if (modalConfirmZoneBtn) {
             let op = bridgeOpacityInput ? parseFloat(bridgeOpacityInput.value) : 0.4;
             if (!isFinite(op)) op = 0.4;
             payload.bridgeOpacity = Math.max(0.05, Math.min(1, op));
-            payload.bridgeLayers = [8, 9, 10, 11, 12, 13, 14];
+            const parsedBridgeLayers = String(bridgeLayersInput ? bridgeLayersInput.value : '')
+                .split(',')
+                .map((v) => parseInt(v.trim(), 10))
+                .filter((n) => Number.isInteger(n) && n >= 0 && n <= 15);
+            const uniqueBridgeLayers = Array.from(new Set(parsedBridgeLayers));
+            const fallbackBridgeLayer = (typeof activeLayer !== 'undefined' && Number.isInteger(activeLayer)) ? activeLayer : 8;
+            payload.bridgeLayers = uniqueBridgeLayers.length ? uniqueBridgeLayers : [fallbackBridgeLayer];
         }
 
         if (ws && ws.readyState === WebSocket.OPEN) {
