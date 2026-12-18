@@ -271,7 +271,7 @@ window.AargonYSort = (function () {
 
     // Opt-in Y-sort blocks: a tile marked with ySort=true belongs to the
     // square selection that was checked in the editor. Every tile in that
-    // selection uses ySortBase (the selection's bottom row) as its Y axis,
+    // selection uses ySortBase (the selection's center row) as its Y axis,
     // so the whole selected square behaves as one single tile.
     function tilemapRowContainer(st, l, rowKey) {
         if (!st.rows) st.rows = new Map();

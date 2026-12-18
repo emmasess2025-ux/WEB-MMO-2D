@@ -1876,8 +1876,9 @@ if (inspectRotateBtn) {
         // 2. Ajustamos la caja de selección a sus nuevas dimensiones
         mapSelectionBox.maxX = mapSelectionBox.minX + oldH - 1;
         mapSelectionBox.maxY = mapSelectionBox.minY + oldW - 1;
+        const rotatedBlockBase = getYSortBlockBase(mapSelectionBox);
         rotatedTiles.forEach((t) => {
-            if (t.ySort) t.ySortBase = mapSelectionBox.maxY;
+            if (t.ySort) t.ySortBase = rotatedBlockBase;
         });
 
         // 3. Pegamos los bloques rotados
@@ -1982,19 +1983,26 @@ function handleInspectorCheckboxChange() {
 }
 
 // Y-Sort block: the whole selected area on the active layer uses the
-// selection's bottom row as its Y axis instead of sorting tile by tile.
+// middle row of the selection as its Y axis instead of sorting tile by tile.
+// (Bottom row made the transition feel too low on tall trees.)
+function getYSortBlockBase(box) {
+    if (!box) return 0;
+    return Math.floor((box.minY + box.maxY) / 2);
+}
+
 function handleYSortCheckboxChange() {
     const yBox = document.getElementById('inspect-ysort');
     const enabled = !!(yBox && yBox.checked);
     if (mapSelectionBox) {
         let bulkNetworkData = [];
+        const blockBase = getYSortBlockBase(mapSelectionBox);
         for (let r = mapSelectionBox.minY; r <= mapSelectionBox.maxY; r++) {
             for (let c = mapSelectionBox.minX; c <= mapSelectionBox.maxX; c++) {
                 const key = getMapKey(c, r, activeLayer);
                 let tile = worldMap.get(key);
                 if (!tile) continue;
                 tile.ySort = enabled;
-                tile.ySortBase = enabled ? mapSelectionBox.maxY : null;
+                tile.ySortBase = enabled ? blockBase : null;
                 worldMap.set(key, tile);
                 bulkNetworkData.push({
                     x: c, y: r, l: activeLayer, tileId: tile.tileId, rotation: tile.rotation || 0,
