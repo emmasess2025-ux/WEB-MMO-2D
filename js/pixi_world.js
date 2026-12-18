@@ -17,8 +17,9 @@ window.AargonTilemapFloor = (function () {
         return true;
     }
 })();
-// Global Y-sort: layers 2-14 and entities are ordered by Y (feet row).
-// Layers 0-1 stay as the floor. Use ?ysort=0 as a quick fallback.
+// Opt-in Y-sort blocks from the editor (tiles with ySort=true). Tiles without
+// the flag keep the classic layer order (0-7 below, 8-14 above the player).
+// ?ysort=0 disables the sorted container completely as a fallback.
 window.AargonYSort = (function () {
     try {
         var v = new URLSearchParams(window.location.search).get('ysort');
@@ -132,9 +133,6 @@ window.AargonYSort = (function () {
     var tilemapYSortMode = false;
     var tilemapRowPool = [];
     var tilemapRowPoolLimit = 2000;
-    var overheadSortRows = new Map(); // "gx,gy" -> base row of its overhead object
-    var overheadGroupsRev = -1;
-    var overheadGroupCount = 0;
     var bridgeDimmedSprites = new Set();
     var tilemapMapRev = -1;
     var tilemapEditorSig = '';
@@ -271,60 +269,10 @@ window.AargonYSort = (function () {
         else row.destroy({ children: false });
     }
 
-    // All tiles of a connected overhead object (layers 8-14) share one sort
-    // row: the bottom row of the object. The whole tree/building/statue is
-    // then either behind the player or in front of them, never split in half.
-    function rebuildOverheadSortGroups(map) {
-        overheadSortRows = new Map();
-        overheadGroupCount = 0;
-        if (!map) return;
-
-        var cellKeys = new Set();
-        map.forEach(function (td, key) {
-            if (!td) return;
-            var parts = String(key).split(',');
-            var l = Number(parts[2]);
-            if (l >= 8 && l <= 14) cellKeys.add(parts[0] + ',' + parts[1]);
-        });
-        if (!cellKeys.size) return;
-
-        var visited = new Set();
-        cellKeys.forEach(function (start) {
-            if (visited.has(start)) return;
-            var stack = [start];
-            visited.add(start);
-            var comp = [];
-            var baseRow = -Infinity;
-            while (stack.length) {
-                var cell = stack.pop();
-                comp.push(cell);
-                var p = cell.split(',');
-                var x = Number(p[0]);
-                var y = Number(p[1]);
-                if (y > baseRow) baseRow = y;
-                // 4-neighbour connectivity keeps separate diagonal trees apart.
-                var n1 = (x + 1) + ',' + y;
-                if (cellKeys.has(n1) && !visited.has(n1)) { visited.add(n1); stack.push(n1); }
-                var n2 = (x - 1) + ',' + y;
-                if (cellKeys.has(n2) && !visited.has(n2)) { visited.add(n2); stack.push(n2); }
-                var n3 = x + ',' + (y + 1);
-                if (cellKeys.has(n3) && !visited.has(n3)) { visited.add(n3); stack.push(n3); }
-                var n4 = x + ',' + (y - 1);
-                if (cellKeys.has(n4) && !visited.has(n4)) { visited.add(n4); stack.push(n4); }
-            }
-            for (var i = 0; i < comp.length; i++) overheadSortRows.set(comp[i], baseRow);
-            overheadGroupCount++;
-        });
-    }
-
-    function tilemapSortRow(l, gx, gy) {
-        if (l >= 8 && l <= 14) {
-            var base = overheadSortRows.get(gx + ',' + gy);
-            if (base !== undefined) return base;
-        }
-        return gy;
-    }
-
+    // Opt-in Y-sort blocks: a tile marked with ySort=true belongs to the
+    // square selection that was checked in the editor. Every tile in that
+    // selection uses ySortBase (the selection's bottom row) as its Y axis,
+    // so the whole selected square behaves as one single tile.
     function tilemapRowContainer(st, l, rowKey) {
         if (!st.rows) st.rows = new Map();
         var row = st.rows.get(rowKey);
@@ -342,8 +290,13 @@ window.AargonYSort = (function () {
         return row;
     }
 
-    function tilemapSpriteParent(st, l, gx, gy) {
-        if (tilemapYSortMode && l >= 2 && l <= 14) return tilemapRowContainer(st, l, tilemapSortRow(l, gx, gy));
+    function tilemapSpriteParent(st, l, gx, gy, td) {
+        if (tilemapYSortMode && td && td.ySort) {
+            var base = td.ySortBase;
+            base = (base !== null && base !== undefined) ? Number(base) : NaN;
+            if (!isFinite(base)) base = gy;
+            return tilemapRowContainer(st, l, base);
+        }
         return st.container;
     }
 
@@ -353,30 +306,14 @@ window.AargonYSort = (function () {
         tilemapYSortMode = on;
         if (tilemapLayers) {
             for (var l = 0; l < 16; l++) {
-                if (l < 2 || l > 14) continue;
                 var st = tilemapLayers[l];
                 if (on) {
-                    if (st.container) {
-                        // Pooled sprites keep living in st.free; detach them
-                        // before dropping the legacy per-layer container.
-                        while (st.container.children && st.container.children.length) {
-                            st.container.removeChild(st.container.children[0]);
-                        }
-                        if (st.container.parent) st.container.parent.removeChild(st.container);
-                        st.container.destroy({ children: false });
-                        st.container = null;
-                    }
+                    // Legacy per-layer containers stay alive for unflagged tiles.
                     if (!st.rows) st.rows = new Map();
-                } else {
-                    if (st.rows) {
-                        st.rows.forEach(function (row) { tilemapReleaseRow(row); });
-                        st.rows.clear();
-                        st.rows = null;
-                    }
-                    if (!st.container) {
-                        st.container = new PIXI.Container();
-                        tilemapLegacyParent(l).addChild(st.container);
-                    }
+                } else if (st.rows) {
+                    st.rows.forEach(function (row) { tilemapReleaseRow(row); });
+                    st.rows.clear();
+                    st.rows = null;
                 }
             }
         }
@@ -414,7 +351,7 @@ window.AargonYSort = (function () {
             if (!sprite) sprite = new PIXI.Sprite();
             st.used.set(key, sprite);
         }
-        tilemapSpriteAttach(sprite, tilemapSpriteParent(st, l, gx, gy));
+        tilemapSpriteAttach(sprite, tilemapSpriteParent(st, l, gx, gy, td));
         var tex = tilemapTexture(td.tileId);
         if (!tex) {
             sprite.visible = false;
@@ -470,17 +407,14 @@ window.AargonYSort = (function () {
         if (!tilemapLayers) return;
         for (var l = 0; l < tilemapLayers.length; l++) {
             var st = tilemapLayers[l];
-            if (st.rows) {
+            if (st.rows && st.rows.size) {
                 // Row containers hold both used and pooled sprites. Detach them
                 // all, recycle the containers, then pool the used sprites.
                 st.rows.forEach(function (row) { tilemapReleaseRow(row); });
                 st.rows.clear();
-                st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
-                st.used.clear();
-            } else {
-                st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
-                st.used.clear();
             }
+            st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
+            st.used.clear();
         }
         tilemapAddQueue.length = 0;
         tilemapQueued.clear();
@@ -588,11 +522,6 @@ window.AargonYSort = (function () {
         if (window.mapStreamExpected && !window.mapStreamDone) return;
         var map = worldMapRef();
         if (!map) return;
-        var mapRev = window.AargonWorldMapRevision || 0;
-        if (overheadGroupsRev !== mapRev) {
-            rebuildOverheadSortGroups(map);
-            overheadGroupsRev = mapRev;
-        }
         processTilemapQueue();
         var w = Math.max(1, Number(state.screenW) || window.innerWidth);
         var h = Math.max(1, Number(state.screenH) || window.innerHeight);
@@ -646,6 +575,7 @@ window.AargonYSort = (function () {
             } catch (e) { hiddenSig = ''; }
         }
         var editorSig = editor ? (activeLayer + ':' + hiddenSig) : '';
+        var mapRev = window.AargonWorldMapRevision || 0;
         var sig = startCol + ',' + endCol + ',' + startRow + ',' + endRow + '|' + zoom + '|' + mapRev + '|' + editorSig;
         var now = performance.now();
         if (sig === lastTilemapSig && !tilemapNeedsRetry) return;
@@ -3291,6 +3221,11 @@ window.AargonYSort = (function () {
                             .rect(wx, wy, tile, tile)
                             .fill({ color: 0x9b59b6, alpha: 0.5 });
                     }
+                    if (ed.showLogicOverlay && t.ySort) {
+                        editorLogicGraphics
+                            .rect(wx + 1, wy + 1, Math.max(1, tile - 2), Math.max(1, tile - 2))
+                            .fill({ color: 0x00e5ff, alpha: 0.55 });
+                    }
                 }
             }
         }
@@ -3945,6 +3880,7 @@ window.AargonYSort = (function () {
         debugTilemap: function () {
             var floorSprites = 0, overheadSprites = 0, floorPool = 0, overheadPool = 0;
             var floorVisible = 0, overheadVisible = 0;
+            var ySortRows = 0, ySortTiles = 0;
             if (tilemapLayers) {
                 for (var l = 0; l < 16; l++) {
                     var st = tilemapLayers[l];
@@ -3952,7 +3888,9 @@ window.AargonYSort = (function () {
                     var p = n + st.free.length;
                     if (l < 8) { floorSprites += n; floorPool += p; }
                     else { overheadSprites += n; overheadPool += p; }
+                    if (st.rows) ySortRows += st.rows.size;
                     st.used.forEach(function (sprite) {
+                        if (sprite.parent && sprite.parent._tileRowKey !== undefined) ySortTiles++;
                         if (!sprite.visible) return;
                         if (l < 8) floorVisible++; else overheadVisible++;
                     });
@@ -3974,7 +3912,8 @@ window.AargonYSort = (function () {
                 sig: lastTilemapSig,
                 filter: lastFilterMode,
                 ySort: tilemapYSortMode,
-                overheadGroups: overheadGroupCount,
+                ySortRows: ySortRows,
+                ySortTiles: ySortTiles,
                 bridgeDimmed: bridgeDimmedSprites.size
             };
         }

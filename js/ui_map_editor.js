@@ -52,7 +52,9 @@ function captureSelection(keepOnMap = false) {
                 if (tile && tile.tileId !== -1) {
                     captured.push({
                         x: c, y: r, l: l, tileId: tile.tileId,
-                        hasCollision: tile.hasCollision, isSit: tile.isSit, isSwim: tile.isSwim, triggerType: tile.triggerType,
+                        hasCollision: tile.hasCollision, isSit: tile.isSit, isSwim: tile.isSwim,
+                        ySort: tile.ySort || false, ySortBase: (tile.ySortBase !== undefined ? tile.ySortBase : null),
+                        triggerType: tile.triggerType,
                         destX: tile.destX, destY: tile.destY, itemId: tile.itemId,
                         rotation: tile.rotation || 0
                     });
@@ -64,7 +66,7 @@ function captureSelection(keepOnMap = false) {
                     // Capture air so paste overwrites destination trees!
                     captured.push({
                         x: c, y: r, l: l, tileId: -1,
-                        hasCollision: false, isSit: false, isSwim: false, triggerType: 'none',
+                        hasCollision: false, isSit: false, isSwim: false, ySort: false, ySortBase: null, triggerType: 'none',
                         rotation: 0
                     });
                 }
@@ -93,8 +95,10 @@ function pasteSelectionBuffer(tilesArray, offsetX, offsetY) {
         if (t.tileId === -1) {
             worldMap.delete(key);
         } else {
+            const yBase = (t.ySort && t.ySortBase !== null && t.ySortBase !== undefined) ? (Number(t.ySortBase) + offsetY) : null;
             worldMap.set(key, {
                 tileId: t.tileId, l: t.l, hasCollision: t.hasCollision, isSit: t.isSit, isSwim: t.isSwim,
+                ySort: !!t.ySort, ySortBase: yBase,
                 triggerType: t.triggerType, destX: t.destX, destY: t.destY, itemId: t.itemId,
                 rotation: t.rotation || 0
             });
@@ -103,7 +107,9 @@ function pasteSelectionBuffer(tilesArray, offsetX, offsetY) {
         placeOps.push({ x: nx, y: ny, l: t.l, prevId: prevId, newId: t.tileId, rotation: t.rotation || 0 });
         bulkNetwork.push({
             x: nx, y: ny, l: t.l, tileId: t.tileId, rotation: t.rotation || 0,
-            hasCollision: t.hasCollision, isSit: t.isSit, isSwim: t.isSwim, triggerType: t.triggerType,
+            hasCollision: t.hasCollision, isSit: t.isSit, isSwim: t.isSwim,
+            ySort: !!t.ySort, ySortBase: (t.ySort && t.ySortBase !== null && t.ySortBase !== undefined) ? (Number(t.ySortBase) + offsetY) : null,
+            triggerType: t.triggerType,
             destX: t.destX, destY: t.destY, itemId: t.itemId
         });
     });
@@ -778,7 +784,11 @@ undoBtn.addEventListener('click', () => {
             const hasCol = existing ? existing.hasCollision : false;
             const isSitVal = existing ? existing.isSit : false;
             const isSwimVal = existing ? existing.isSwim : false;
-            worldMap.set(key, { tileId: change.prevId, l: change.l, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal });
+            const ySortVal = existing ? !!existing.ySort : false;
+            const ySortBaseVal = (existing && existing.ySortBase !== undefined) ? existing.ySortBase : null;
+            worldMap.set(key, { tileId: change.prevId, l: change.l, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal, ySort: ySortVal, ySortBase: ySortBaseVal });
+            bulkNetworkData.push({ x: change.x, y: change.y, l: change.l, tileId: change.prevId, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal, ySort: ySortVal, ySortBase: ySortBaseVal });
+            return;
         }
         bulkNetworkData.push({ x: change.x, y: change.y, l: change.l, tileId: change.prevId });
     });
@@ -804,7 +814,11 @@ redoBtn.addEventListener('click', () => {
             const hasCol = existing ? existing.hasCollision : false;
             const isSitVal = existing ? existing.isSit : false;
             const isSwimVal = existing ? existing.isSwim : false;
-            worldMap.set(key, { tileId: change.newId, l: change.l, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal });
+            const ySortVal = existing ? !!existing.ySort : false;
+            const ySortBaseVal = (existing && existing.ySortBase !== undefined) ? existing.ySortBase : null;
+            worldMap.set(key, { tileId: change.newId, l: change.l, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal, ySort: ySortVal, ySortBase: ySortBaseVal });
+            bulkNetworkData.push({ x: change.x, y: change.y, l: change.l, tileId: change.newId, hasCollision: hasCol, isSit: isSitVal, isSwim: isSwimVal, ySort: ySortVal, ySortBase: ySortBaseVal });
+            return;
         }
         bulkNetworkData.push({ x: change.x, y: change.y, l: change.l, tileId: change.newId });
     });
@@ -1328,6 +1342,8 @@ function openTileInspector(gridPos) {
         inspectIsSit.checked = inspectedTile.isSit || false;
         const swimBox = document.getElementById('inspect-isswim');
         if (swimBox) swimBox.checked = inspectedTile.isSwim || false;
+        const ySortBoxSingle = document.getElementById('inspect-ysort');
+        if (ySortBoxSingle) ySortBoxSingle.checked = !!inspectedTile.ySort;
 
         isPainting = false;
 }
@@ -1352,12 +1368,12 @@ function paintAt(gridPos) {
 
             if (prevId !== tId || (prevTile && prevTile.rotation !== rot)) {
                 currentAction.push({ x: paintX, y: paintY, l: l, prevId: prevId, newId: tId });
-                bulkNetworkData.push({ x: paintX, y: paintY, l: l, tileId: tId, rotation: rot });
+                bulkNetworkData.push({ x: paintX, y: paintY, l: l, tileId: tId, rotation: rot, ySort: false, ySortBase: null });
 
                 if (tId === -1) {
                     worldMap.delete(key);
                 } else {
-                    worldMap.set(key, { tileId: tId, l: l, hasCollision: hasCol, rotation: rot });
+                    worldMap.set(key, { tileId: tId, l: l, hasCollision: hasCol, rotation: rot, ySort: false, ySortBase: null });
                 }
                 markChunkDirty(paintX, paintY);
             }
@@ -1378,12 +1394,12 @@ function paintAt(gridPos) {
 
                 if (prevId !== tId || (prevTile && prevTile.rotation !== rot)) {
                     currentAction.push({ x: paintX, y: paintY, l: activeLayer, prevId: prevId, newId: tId });
-                    bulkNetworkData.push({ x: paintX, y: paintY, l: activeLayer, tileId: tId, rotation: rot });
+                    bulkNetworkData.push({ x: paintX, y: paintY, l: activeLayer, tileId: tId, rotation: rot, ySort: false, ySortBase: null });
 
                     if (tId === -1) {
                         worldMap.delete(key);
                     } else {
-                        worldMap.set(key, { tileId: tId, l: activeLayer, hasCollision: false, rotation: rot });
+                        worldMap.set(key, { tileId: tId, l: activeLayer, hasCollision: false, rotation: rot, ySort: false, ySortBase: null });
                     }
                     markChunkDirty(paintX, paintY);
                 }
@@ -1522,6 +1538,7 @@ function handleEditEnd(clientX, clientY) {
         let areaHasCollision = false;
         let areaIsSit = false;
         let areaIsSwim = false;
+        let areaYSort = false;
         for (let r = mapSelectionBox.minY; r <= mapSelectionBox.maxY; r++) {
             for (let c = mapSelectionBox.minX; c <= mapSelectionBox.maxX; c++) {
                 // 🛑 EL FIX: Escanear la memoria correctamente
@@ -1536,12 +1553,17 @@ function handleEditEnd(clientX, clientY) {
                 if (tile && tile.isSwim) {
                     areaIsSwim = true;
                 }
+                if (tile && tile.ySort) {
+                    areaYSort = true;
+                }
             }
         }
         inspectCollision.checked = areaHasCollision;
         inspectIsSit.checked = areaIsSit;
         const areaSwimBox = document.getElementById('inspect-isswim');
         if (areaSwimBox) areaSwimBox.checked = areaIsSwim;
+        const areaYSortBox = document.getElementById('inspect-ysort');
+        if (areaYSortBox) areaYSortBox.checked = areaYSort;
     }
 }
 
@@ -1854,6 +1876,9 @@ if (inspectRotateBtn) {
         // 2. Ajustamos la caja de selección a sus nuevas dimensiones
         mapSelectionBox.maxX = mapSelectionBox.minX + oldH - 1;
         mapSelectionBox.maxY = mapSelectionBox.minY + oldW - 1;
+        rotatedTiles.forEach((t) => {
+            if (t.ySort) t.ySortBase = mapSelectionBox.maxY;
+        });
 
         // 3. Pegamos los bloques rotados
         pasteSelectionBuffer(rotatedTiles, 0, 0);
@@ -1927,7 +1952,11 @@ function handleInspectorCheckboxChange() {
                     tile.isSit = inspectIsSit.checked;
                     tile.isSwim = ((document.getElementById('inspect-isswim') || {}).checked) || false;
                     worldMap.set(key, tile);
-                    bulkNetworkData.push({ x: c, y: r, l: activeLayer, tileId: tile.tileId, rotation: tile.rotation || 0, hasCollision: tile.hasCollision, isSit: tile.isSit, isSwim: tile.isSwim });
+                    bulkNetworkData.push({
+                        x: c, y: r, l: activeLayer, tileId: tile.tileId, rotation: tile.rotation || 0,
+                        hasCollision: tile.hasCollision, isSit: tile.isSit, isSwim: tile.isSwim,
+                        ySort: !!tile.ySort, ySortBase: (tile.ySortBase !== undefined ? tile.ySortBase : null)
+                    });
                 }
             }
         }
@@ -1945,7 +1974,50 @@ function handleInspectorCheckboxChange() {
             tile.isSwim = swimBox ? swimBox.checked : false;
             worldMap.set(key, tile);
             ws.send(MessagePack.encode({
-                type: 'update_tile_metadata', x: gx, y: gy, layer: gl, hasCollision: inspectCollision.checked, isSit: inspectIsSit.checked, isSwim: tile.isSwim
+                type: 'update_tile_metadata', x: gx, y: gy, layer: gl, hasCollision: inspectCollision.checked, isSit: inspectIsSit.checked, isSwim: tile.isSwim,
+                ySort: !!tile.ySort, ySortBase: (tile.ySortBase !== undefined ? tile.ySortBase : null)
+            }));
+        }
+    }
+}
+
+// Y-Sort block: the whole selected area on the active layer uses the
+// selection's bottom row as its Y axis instead of sorting tile by tile.
+function handleYSortCheckboxChange() {
+    const yBox = document.getElementById('inspect-ysort');
+    const enabled = !!(yBox && yBox.checked);
+    if (mapSelectionBox) {
+        let bulkNetworkData = [];
+        for (let r = mapSelectionBox.minY; r <= mapSelectionBox.maxY; r++) {
+            for (let c = mapSelectionBox.minX; c <= mapSelectionBox.maxX; c++) {
+                const key = getMapKey(c, r, activeLayer);
+                let tile = worldMap.get(key);
+                if (!tile) continue;
+                tile.ySort = enabled;
+                tile.ySortBase = enabled ? mapSelectionBox.maxY : null;
+                worldMap.set(key, tile);
+                bulkNetworkData.push({
+                    x: c, y: r, l: activeLayer, tileId: tile.tileId, rotation: tile.rotation || 0,
+                    hasCollision: !!tile.hasCollision, isSit: !!tile.isSit, isSwim: !!tile.isSwim,
+                    ySort: tile.ySort, ySortBase: tile.ySortBase
+                });
+            }
+        }
+        if (bulkNetworkData.length > 0) {
+            ws.send(MessagePack.encode({ type: 'place_tiles_bulk', tiles: bulkNetworkData }));
+        }
+    } else if (inspectingCoord) {
+        const [gx, gy, gl] = inspectingCoord.split(',').map(Number);
+        const key = getMapKey(gx, gy, gl);
+        let tile = worldMap.get(key);
+        if (tile) {
+            tile.ySort = enabled;
+            tile.ySortBase = enabled ? gy : null;
+            worldMap.set(key, tile);
+            ws.send(MessagePack.encode({
+                type: 'update_tile_metadata', x: gx, y: gy, layer: gl,
+                hasCollision: !!tile.hasCollision, isSit: !!tile.isSit, isSwim: !!tile.isSwim,
+                ySort: tile.ySort, ySortBase: tile.ySortBase
             }));
         }
     }
@@ -1955,6 +2027,8 @@ inspectCollision.onchange = handleInspectorCheckboxChange;
 inspectIsSit.onchange = handleInspectorCheckboxChange;
 const inspectIsSwim = document.getElementById('inspect-isswim');
 if (inspectIsSwim) inspectIsSwim.onchange = handleInspectorCheckboxChange;
+const inspectYSort = document.getElementById('inspect-ysort');
+if (inspectYSort) inspectYSort.onchange = handleYSortCheckboxChange;
 
 // --- LÓGICA DEL MENÚ DESPLEGABLE DEL EDITOR ---
 const logicSelect = document.getElementById('logic-type-select');

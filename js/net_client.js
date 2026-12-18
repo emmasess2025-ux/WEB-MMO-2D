@@ -335,6 +335,7 @@ function _applyWorldTiles(tiles) {
         const l = t.l || 0;
         worldMap.set(getMapKey(t.x, t.y, l), {
             tileId: t.tileId, l: l, hasCollision: t.hasCollision || false, isSit: t.isSit || false, isSwim: t.isSwim || false,
+            ySort: t.ySort || false, ySortBase: (t.ySortBase !== undefined && t.ySortBase !== null) ? t.ySortBase : null,
             triggerType: t.triggerType, destX: t.destX, destY: t.destY, itemId: t.itemId,
             rotation: t.rotation || 0, requiresClick: t.requiresClick || false,
             npcMessage: t.npcMessage || "", scriptId: t.scriptId || "",
@@ -1949,6 +1950,8 @@ ws.onmessage = (event) => {
                 itemId: data.itemId !== undefined ? data.itemId : existing.itemId,
                 requiresClick: data.requiresClick !== undefined ? data.requiresClick : existing.requiresClick,
                 isSwim: data.isSwim !== undefined ? data.isSwim : existing.isSwim,
+                ySort: data.ySort !== undefined ? !!data.ySort : (existing.ySort || false),
+                ySortBase: data.ySortBase !== undefined ? data.ySortBase : (existing.ySortBase !== undefined ? existing.ySortBase : null),
                 npcMessage: data.npcMessage !== undefined ? data.npcMessage : existing.npcMessage,
                 scriptId: data.scriptId !== undefined ? data.scriptId : existing.scriptId,
                 itemRow: data.itemRow !== undefined ? data.itemRow : existing.itemRow
@@ -1979,6 +1982,8 @@ ws.onmessage = (event) => {
                     itemId: t.itemId !== undefined ? t.itemId : existing.itemId,
                     requiresClick: t.requiresClick !== undefined ? t.requiresClick : existing.requiresClick,
                     isSwim: t.isSwim !== undefined ? t.isSwim : existing.isSwim,
+                    ySort: t.ySort !== undefined ? !!t.ySort : (existing.ySort || false),
+                    ySortBase: t.ySortBase !== undefined ? t.ySortBase : (existing.ySortBase !== undefined ? existing.ySortBase : null),
                     npcMessage: t.npcMessage !== undefined ? t.npcMessage : existing.npcMessage,
                     scriptId: t.scriptId !== undefined ? t.scriptId : existing.scriptId,
                     itemRow: t.itemRow !== undefined ? t.itemRow : existing.itemRow
@@ -2002,6 +2007,8 @@ ws.onmessage = (event) => {
             if (data.itemId !== undefined) tile.itemId = data.itemId;
             if (data.requiresClick !== undefined) tile.requiresClick = data.requiresClick;
             if (data.isSwim !== undefined) tile.isSwim = data.isSwim;
+            if (data.ySort !== undefined) tile.ySort = !!data.ySort;
+            if (data.ySortBase !== undefined) tile.ySortBase = data.ySortBase;
             if (data.npcMessage !== undefined) tile.npcMessage = data.npcMessage;
             if (data.scriptId !== undefined) tile.scriptId = data.scriptId;
             if (data.itemRow !== undefined) tile.itemRow = data.itemRow;
