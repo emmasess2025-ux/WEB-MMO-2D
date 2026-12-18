@@ -128,6 +128,7 @@ window.AargonYSort = (function () {
     // directly from the tileset images. No 512x512 canvases, no per-chunk
     // texture uploads.
     var tilemapLayers = null;
+    var tilemapUnderBridgeContainers = null;
     var tilemapBounds = null;
     var tilemapRemoveBounds = null;
     var tilemapVisibleBounds = null;
@@ -223,10 +224,19 @@ window.AargonYSort = (function () {
     function ensureTilemapLayers() {
         if (tilemapLayers) return;
         tilemapLayers = [];
+        tilemapUnderBridgeContainers = [];
         for (var l = 0; l < 16; l++) {
             var container = new PIXI.Container();
             tilemapLegacyParent(l).addChild(container);
             tilemapLayers.push({ container: container, rows: null, used: new Map(), free: [] });
+            if (l < 8) {
+                // Remote players under a bridge painted on this floor layer are
+                // drawn in this container: above the previous floor layers and
+                // below this layer's bridge art.
+                var under = new PIXI.Container();
+                chunkLayer.addChildAt(under, chunkLayer.getChildIndex(container));
+                tilemapUnderBridgeContainers.push(under);
+            }
         }
     }
 
@@ -851,6 +861,33 @@ window.AargonYSort = (function () {
             }
         }
         return true;
+    }
+
+    // Remote player under a bridge: if the bridge art lives on a low floor
+    // layer (0-7), draw the remote player in the under-bridge container just
+    // below that layer's container. The bridge art then covers them naturally
+    // (opaque where painted, transparent pixels let them peek through) and the
+    // parts that stick outside the bridge art remain visible.
+    function remoteUnderBridgeParent(p) {
+        if (!tilemapLayers || !tilemapUnderBridgeContainers || !window.AargonTilemapFloor) return null;
+        if (!p || !Array.isArray(p.underBridges) || !p.underBridges.length) return null;
+        var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
+        if (!zones || !zones.length) return null;
+        var minLayer = 99;
+        for (var i = 0; i < p.underBridges.length; i++) {
+            var zid = String(p.underBridges[i]);
+            for (var j = 0; j < zones.length; j++) {
+                var z = zones[j];
+                if (!z || z.zoneType !== 'bridge' || String(z._id) !== zid) continue;
+                var layers = (Array.isArray(z.bridgeLayers) && z.bridgeLayers.length) ? z.bridgeLayers : [8, 9, 10, 11, 12, 13, 14];
+                for (var k = 0; k < layers.length; k++) {
+                    var l = Number(layers[k]);
+                    if (isFinite(l) && l >= 0 && l <= 7 && l < minLayer) minLayer = l;
+                }
+            }
+        }
+        if (minLayer > 7) return null;
+        return tilemapUnderBridgeContainers[minLayer] || null;
     }
 
     function skeletonRef() {
@@ -2814,7 +2851,13 @@ window.AargonYSort = (function () {
                 companionRecords.set(item.key, rec);
             }
             updateCompanionRecord(rec, item.owner, item.img, item.index, item.isLocal);
-            if (!item.isLocal && isRemoteHiddenByBridge(item.owner)) rec.sprite.visible = false;
+            if (!item.isLocal) {
+                var compTarget = remoteUnderBridgeParent(item.owner) || companionParentContainer();
+                if (compTarget && rec.sprite.parent !== compTarget) {
+                    if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+                    compTarget.addChild(rec.sprite);
+                }
+            }
         }
 
         companionRecords.forEach(function (rec, key) {
@@ -2859,7 +2902,13 @@ window.AargonYSort = (function () {
             active.add(key);
             var erec = getEntityRecord(key, false);
             updateEntityRecord(erec, p, false);
-            if (isRemoteHiddenByBridge(p)) erec.container.visible = false;
+            // Under a bridge: draw the remote player under the bridge art
+            // instead of hiding them, so peeking parts stay visible.
+            var entityTarget = remoteUnderBridgeParent(p) || entityParentContainer();
+            if (entityTarget && erec.container.parent !== entityTarget) {
+                if (erec.container.parent) erec.container.parent.removeChild(erec.container);
+                entityTarget.addChild(erec.container);
+            }
         }
 
         active.add('local');
@@ -3913,11 +3962,17 @@ window.AargonYSort = (function () {
         debugYSort: function () {
             var ents = [];
             entityRecords.forEach(function (rec, key) {
+                var ep = rec.container.parent;
+                var parentName = ep === tilemapYSortLayer ? 'ysort' : (ep === entityLayer ? 'entityLayer' : 'other');
+                if (tilemapUnderBridgeContainers) {
+                    var ui = tilemapUnderBridgeContainers.indexOf(ep);
+                    if (ui !== -1) parentName = 'underBridge' + ui;
+                }
                 ents.push({
                     key: key,
                     local: rec.isLocal,
                     visible: rec.container.visible,
-                    parent: rec.container.parent === tilemapYSortLayer ? 'ysort' : (rec.container.parent === entityLayer ? 'entityLayer' : 'other'),
+                    parent: parentName,
                     z: rec.container.zIndex,
                     x: rec.container.x,
                     y: rec.container.y,
