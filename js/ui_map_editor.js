@@ -398,8 +398,8 @@ const ZONE_DESCRIPTIONS = {
         es: "Zona de NPCs: Área delimitada para aparición y patrullaje de criaturas o NPCs."
     },
     bridge: {
-        en: "Bridge: Each side (N/S/E/W) is a trigger. Entering an 'under' side makes the tiles inside the zone on the chosen layers transparent; entering an 'over' side does nothing; leaving restores opacity.",
-        es: "Puente: Cada lado (N/S/E/O) es un trigger. Entrar por un lado 'debajo' vuelve transparentes los tiles dentro de la zona en las capas elegidas; entrar por un lado 'encima' no cambia nada; al salir se restaura la opacidad."
+        en: "Bridge: Each side (N/S/E/W) is a trigger. Entering an 'under' side fades the chosen layers inside the zone, draws them above the player and disables solids inside the zone; entering an 'over' side does nothing; leaving restores everything.",
+        es: "Puente: Cada lado (N/S/E/O) es un trigger. Entrar por un lado 'debajo' vuelve transparentes las capas elegidas dentro de la zona, las dibuja encima del jugador y desactiva los sólidos dentro del área; entrar por un lado 'encima' no cambia nada; al salir se restaura todo."
     }
 };
 

@@ -1801,6 +1801,33 @@ function updateBridgeZones(x, y) {
     return underList;
 }
 
+// True while (x, y) is inside a bridge rectangle whose "under" state is
+// active, or while stepping into one from an 'under' side on the same frame
+// (so solid tiles inside the selected bridge area do not block entry).
+function _bridgeIsSolidDisabledAt(x, y) {
+    var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
+    if (!zones || !zones.length) return false;
+    var states = window.__aargonBridgeStates || {};
+    for (var i = 0; i < zones.length; i++) {
+        var z = zones[i];
+        if (!z || z.zoneType !== 'bridge') continue;
+        if (!_bridgePointInside(z, x, y)) continue;
+        var id = z._id || ('idx_' + i);
+        var st = states[id];
+        if (!st) continue;
+        if (st.under) return true;
+        if (!st.inside && isFinite(st.lastX) && isFinite(st.lastY)) {
+            var dist = Math.hypot(x - st.lastX, y - st.lastY);
+            if (dist <= 64) {
+                var side = _bridgeCrossedSide(z, st.lastX, st.lastY);
+                var role = side ? _bridgeSideRoles(z)[side] : 'none';
+                if (role === 'under') return true;
+            }
+        }
+    }
+    return false;
+}
+
 function executeTileLogic(logicTile, tileKey) {
     if (logicTile.triggerType === 'teleport') {
         player.isTeleporting = true;
@@ -2424,10 +2451,11 @@ function _real_update(currentTime) {
 
         const gx = Math.floor(x / TILE_SIZE);
         const gy = Math.floor(y / TILE_SIZE);
+        const bridgeSolidsOff = _bridgeIsSolidDisabledAt(x, y);
 
         for (let l = 0; l <= 15; l++) {
             const tile = worldMap.get(getMapKey(gx, gy, l));
-            if (tile && tile.hasCollision) return true;
+            if (tile && tile.hasCollision && !bridgeSolidsOff) return true;
         }
         return false;
     };

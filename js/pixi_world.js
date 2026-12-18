@@ -65,6 +65,7 @@ window.AargonYSort = (function () {
     var baseImageCache = new Map();
     var basesReady = false;
     var companionLayer = null;
+    var bridgeAboveLayer = null;
     var companionRecords = new Map();
     var companionsReady = false;
     var projectileLayer = null;
@@ -133,7 +134,9 @@ window.AargonYSort = (function () {
     var tilemapYSortMode = false;
     var tilemapRowPool = [];
     var tilemapRowPoolLimit = 2000;
-    var bridgeDimmedSprites = new Set();
+    var bridgeSpriteFx = new Map(); // sprite -> { target, origParent, fallbackParent }
+    var bridgeLastFxTime = 0;
+    var bridgeFadeMs = 180;
     var tilemapMapRev = -1;
     var tilemapEditorSig = '';
     var tileTextureCache = new Map();
@@ -3606,14 +3609,18 @@ window.AargonYSort = (function () {
         return ready;
     }
 
-    // Bridge zones: when the local player is "under" a bridge, dim the
-    // overhead tiles inside that rectangle (default layers 8-14, alpha 0.4).
+    // Bridge zones: when the local player is "under", the selected layers'
+    // tiles inside the zone fade smoothly to the configured opacity. Tiles on
+    // layers 0-7 (painted below the player) are temporarily drawn above the
+    // player while under, so the semi-transparent bridge appears over them.
     // Called every frame after syncTilemap so newly streamed tiles are covered.
-    function applyBridgeAlpha() {
+    function applyBridgeAlpha(nowMs) {
         var list = window.__aargonBridgeUnder;
         var desired = null;
+        var desiredOver = null;
         if (list && list.length && tilemapLayers) {
             desired = new Map();
+            desiredOver = new Map();
             var TS = tileSizeRef();
             var defaultLayers = [8, 9, 10, 11, 12, 13, 14];
             for (var i = 0; i < list.length; i++) {
@@ -3639,39 +3646,83 @@ window.AargonYSort = (function () {
                     var l = Number(layers[li]);
                     var st = tilemapLayers[l];
                     if (!st) continue;
+                    var drawOverPlayer = (l <= 7) && !!bridgeAboveLayer;
                     for (var gy = y0; gy <= y1; gy++) {
                         for (var gx = x0; gx <= x1; gx++) {
                             var sprite = st.used.get(gx + ',' + gy);
                             if (!sprite) continue;
                             var prev = desired.get(sprite);
                             if (prev === undefined || opacity < prev) desired.set(sprite, opacity);
+                            if (drawOverPlayer && !desiredOver.has(sprite)) desiredOver.set(sprite, st.container || null);
                         }
                     }
                 }
             }
         }
 
+        var now = (nowMs !== undefined) ? Number(nowMs) : performance.now();
+        if (!isFinite(now)) now = performance.now();
+        var dt = bridgeLastFxTime ? Math.max(0, Math.min(64, now - bridgeLastFxTime)) : 16;
+        bridgeLastFxTime = now;
+        var step = dt / bridgeFadeMs;
         var changed = false;
-        var restore = [];
-        bridgeDimmedSprites.forEach(function (sprite) {
-            if (!desired || !desired.has(sprite)) restore.push(sprite);
-        });
-        for (var r = 0; r < restore.length; r++) {
-            var sp = restore[r];
-            if (sp && sp.alpha !== 1) {
-                sp.alpha = 1;
-                changed = true;
-            }
-            bridgeDimmedSprites.delete(sp);
-        }
+
         if (desired) {
             desired.forEach(function (op, sprite) {
-                if (sprite.alpha !== op) {
-                    sprite.alpha = op;
+                var entry = bridgeSpriteFx.get(sprite);
+                if (!entry) {
+                    entry = { target: 1, origParent: null, fallbackParent: null };
+                    bridgeSpriteFx.set(sprite, entry);
+                }
+                entry.target = op;
+                if (desiredOver && desiredOver.has(sprite)) {
+                    if (!entry.fallbackParent) entry.fallbackParent = desiredOver.get(sprite) || null;
+                    if (sprite.parent !== bridgeAboveLayer) {
+                        entry.origParent = sprite.parent || null;
+                        tilemapSpriteAttach(sprite, bridgeAboveLayer);
+                        changed = true;
+                    }
+                } else if (sprite.parent === bridgeAboveLayer) {
+                    var back = (entry.origParent && entry.origParent.parent) ? entry.origParent : entry.fallbackParent;
+                    if (back) {
+                        tilemapSpriteAttach(sprite, back);
+                        changed = true;
+                    }
+                }
+            });
+        }
+
+        var finished = [];
+        bridgeSpriteFx.forEach(function (entry, sprite) {
+            var isDesired = !!(desired && desired.has(sprite));
+            var target = isDesired ? entry.target : 1;
+            var cur = Number(sprite.alpha);
+            if (!isFinite(cur)) cur = 1;
+            var next = cur;
+            if (next < target) next = Math.min(target, next + step);
+            else if (next > target) next = Math.max(target, next - step);
+            if (Math.abs(next - cur) > 0.0001) {
+                sprite.alpha = next;
+                changed = true;
+            }
+            if (!isDesired && next >= 1) finished.push(sprite);
+        });
+
+        for (var f = 0; f < finished.length; f++) {
+            var fs = finished[f];
+            var fe = bridgeSpriteFx.get(fs);
+            if (fs && fs.parent === bridgeAboveLayer) {
+                var dest = (fe && fe.origParent && fe.origParent.parent) ? fe.origParent : (fe ? fe.fallbackParent : null);
+                if (dest) {
+                    tilemapSpriteAttach(fs, dest);
                     changed = true;
                 }
-                bridgeDimmedSprites.add(sprite);
-            });
+            }
+            if (fs && fs.alpha !== 1) {
+                fs.alpha = 1;
+                changed = true;
+            }
+            bridgeSpriteFx.delete(fs);
         }
         return changed;
     }
@@ -3697,11 +3748,11 @@ window.AargonYSort = (function () {
             if (window.AargonTilemapFloor) {
                 syncTilemap(state);
                 applyTilemapFilter(zoom);
-                if (applyBridgeAlpha()) dirty = true;
+                if (applyBridgeAlpha(performance.now())) dirty = true;
             } else {
                 syncChunks();
                 syncOverheadChunks();
-                if (applyBridgeAlpha()) dirty = true;
+                if (applyBridgeAlpha(performance.now())) dirty = true;
                 applyChunkFilter(zoom);
                 if (!warmBoostUntil) warmBoostUntil = performance.now() + 3000;
                 var warmLimit = (performance.now() < warmBoostUntil) ? 4 : ((typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 1 : 2);
@@ -3832,6 +3883,7 @@ window.AargonYSort = (function () {
                 layer: l, gx: gx, gy: gy,
                 visible: sp.visible, alpha: sp.alpha, z: sp.zIndex, x: sp.x, y: sp.y, w: sp.width, h: sp.height,
                 parentIsRow: !!(sp.parent && sp.parent.parent === tilemapYSortLayer),
+                parentIsBridgeAbove: !!(sp.parent && sp.parent === bridgeAboveLayer),
                 parentZ: sp.parent ? sp.parent.zIndex : null,
                 parentVisible: sp.parent ? sp.parent.visible : null,
                 parentAlpha: sp.parent ? sp.parent.alpha : null,
@@ -3863,7 +3915,7 @@ window.AargonYSort = (function () {
                 layerAlpha: tilemapYSortLayer ? tilemapYSortLayer.alpha : null,
                 layerParent: tilemapYSortLayer && tilemapYSortLayer.parent ? (tilemapYSortLayer.parent === worldLayer ? 'worldLayer' : 'other') : null,
                 worldChildren: worldLayer ? worldLayer.children.map(function (c) {
-                    var name = c === tilemapYSortLayer ? 'ysort' : c === entityLayer ? 'entities' : c === overheadLayer ? 'overhead' : c === chunkLayer ? 'chunk' : c === companionLayer ? 'companions' : c === labelLayer ? 'labels' : c === shopLayer ? 'shops' : c === groundItemLayer ? 'ground' : c === holeLayer ? 'holes' : c === projectileLayer ? 'projectiles' : c === baseLayer ? 'bases' : c === fxTopLayer ? 'fxTop' : c === damageLayer ? 'damage' : c === editorOverlayLayer ? 'editor' : 'other';
+                    var name = c === tilemapYSortLayer ? 'ysort' : c === entityLayer ? 'entities' : c === overheadLayer ? 'overhead' : c === chunkLayer ? 'chunk' : c === companionLayer ? 'companions' : c === labelLayer ? 'labels' : c === shopLayer ? 'shops' : c === groundItemLayer ? 'ground' : c === holeLayer ? 'holes' : c === projectileLayer ? 'projectiles' : c === baseLayer ? 'bases' : c === fxTopLayer ? 'fxTop' : c === damageLayer ? 'damage' : c === editorOverlayLayer ? 'editor' : c === bridgeAboveLayer ? 'bridgeAbove' : 'other';
                     return name + ':' + (c.visible ? 'v' : 'h');
                 }) : null,
                 entities: ents
@@ -3881,6 +3933,10 @@ window.AargonYSort = (function () {
             var floorSprites = 0, overheadSprites = 0, floorPool = 0, overheadPool = 0;
             var floorVisible = 0, overheadVisible = 0;
             var ySortRows = 0, ySortTiles = 0;
+            var bridgeActive = 0;
+            bridgeSpriteFx.forEach(function (entry, sprite) {
+                if (sprite && sprite.alpha !== 1) bridgeActive++;
+            });
             if (tilemapLayers) {
                 for (var l = 0; l < 16; l++) {
                     var st = tilemapLayers[l];
@@ -3914,7 +3970,8 @@ window.AargonYSort = (function () {
                 ySort: tilemapYSortMode,
                 ySortRows: ySortRows,
                 ySortTiles: ySortTiles,
-                bridgeDimmed: bridgeDimmedSprites.size
+                bridgeDimmed: bridgeActive,
+                bridgeFx: bridgeSpriteFx.size
             };
         }
     };
@@ -3973,6 +4030,7 @@ window.AargonYSort = (function () {
             entityLayer = new PIXI.Container();
             entityLayer.sortableChildren = true;
             companionLayer = new PIXI.Container();
+            bridgeAboveLayer = new PIXI.Container();
             projectileLayer = new PIXI.Container();
             guideGlowGraphics = new PIXI.Graphics();
             fxGraphics = new PIXI.Graphics();
@@ -4020,7 +4078,7 @@ window.AargonYSort = (function () {
                 editorZoneLabelLayer
             );
 
-            worldLayer.addChild(chunkLayer, shopLayer, groundItemLayer, holeLayer, tilemapYSortLayer, companionLayer, entityLayer, projectileLayer, overheadLayer, baseLayer, fxTopLayer, labelLayer, damageLayer, editorOverlayLayer);
+            worldLayer.addChild(chunkLayer, shopLayer, groundItemLayer, holeLayer, tilemapYSortLayer, companionLayer, entityLayer, bridgeAboveLayer, projectileLayer, overheadLayer, baseLayer, fxTopLayer, labelLayer, damageLayer, editorOverlayLayer);
             app.stage.addChild(worldLayer);
 
             // Remote squad logos cannot become WebGL textures without CORS.
