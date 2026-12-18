@@ -1783,7 +1783,10 @@
             ws.onopen = () => {
                 const payload = authMode === 'login'
                     ? { type: 'login', email, password }
-                    : { type: 'register', email, password, username };
+                    : {
+                        type: 'register', email, password, username,
+                        guideDone: (() => { try { return localStorage.getItem('aargon_guide_done') === '1'; } catch (e) { return false; } })()
+                    };
                 ws.send(MessagePack.encode(payload));
             };
 
@@ -1805,6 +1808,9 @@
                     else if (data.type === 'login_success') {
                         // Save token to localStorage for demo.html to use
                         localStorage.setItem('gameToken', data.token);
+                        if (data.guideDone) {
+                            try { localStorage.setItem('aargon_guide_done', '1'); } catch (e) {}
+                        }
 
                         // Save basic profile info to display on landing page
                         if (data.player) {

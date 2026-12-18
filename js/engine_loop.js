@@ -538,6 +538,12 @@ window.startGuideCinematic = function () {
 // Marca el guide como terminado (deja de aparecer la elección de idioma / cinemática)
 window.finishGuide = function () {
     try { localStorage.setItem('aargon_guide_done', '1'); } catch (e) {}
+    // Persist account-wide so the guide is not repeated on other devices/login.
+    try {
+        if (window.ws && window.ws.readyState === WebSocket.OPEN && typeof player !== 'undefined' && player && !player.isGuest && player.accountId) {
+            window.ws.send(MessagePack.encode({ type: 'guide_completed' }));
+        }
+    } catch (e) {}
     if (window.guide) { window.guide.phase = 'idle'; window.guide.itemGlow = null; }
     // Skipping the intro animation used to leave a fractional zoom (e.g. 2.67),
     // which makes the tile grid shimmer while walking. Restore an integer zoom.

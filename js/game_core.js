@@ -374,7 +374,9 @@ function animateLoadingBar() {
         isVisualDone = true;
         if (txt) txt.innerText = (typeof t === 'function' ? t('loading.ready') : '¡Mundo Listo!');
 
-        const guideDone = (() => { try { return localStorage.getItem('aargon_guide_done') === '1'; } catch (e) { return false; } })();
+        const isGuideDoneNow = () => {
+            try { return localStorage.getItem('aargon_guide_done') === '1'; } catch (e) { return false; }
+        };
 
         const enterGame = () => {
             const screen = document.getElementById('loading-screen');
@@ -389,8 +391,12 @@ function animateLoadingBar() {
                     authOverlay.style.pointerEvents = 'none';
                 }
                 // 🎬 1s después de entrar, arranca la cinemática de guía (solo si no la completó)
-                if (!guideDone) {
-                    setTimeout(() => { if (typeof window.startGuideCinematic === 'function') window.startGuideCinematic(); }, 1000);
+                if (!isGuideDoneNow()) {
+                    setTimeout(() => {
+                        if (isGuideDoneNow()) return; // login_success may have marked it done
+                        if (window.guide && window.guide.phase && window.guide.phase !== 'idle') return;
+                        if (typeof window.startGuideCinematic === 'function') window.startGuideCinematic();
+                    }, 1000);
                 }
             }, 800);
         };
@@ -412,7 +418,7 @@ function animateLoadingBar() {
             playBtn.style.transform = 'translateY(0) scale(1)';
             playBtn.onclick = () => {
                 // Si el guide ya terminó -> entra directo. Si no -> pide idioma y luego arranca el guide.
-                if (guideDone || !langChoice) { enterGame(); return; }
+                if (isGuideDoneNow() || !langChoice) { enterGame(); return; }
                 playBtn.style.display = 'none';
                 langChoice.style.display = 'flex';
             };

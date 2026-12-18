@@ -2402,6 +2402,13 @@ ws.onmessage = (event) => {
         }
         // --- THE FIX: Load the friends array from the server into your local player! ---
         player.friends = data.friends || [];
+        // Guide completed on this account (other device / previous session): skip intro.
+        if (data.guideDone) {
+            try { localStorage.setItem('aargon_guide_done', '1'); } catch (e) {}
+            if (window.guide && ((window.guide.phase && window.guide.phase !== 'idle') || (window.guide.final && window.guide.final.active))) {
+                try { if (typeof window.finishGuide === 'function') window.finishGuide(); } catch (e) {}
+            }
+        }
 
         // --- THE FIX: Load the inventory from the server! ---
         player.inventory = data.player.inventory || [];
@@ -2680,7 +2687,8 @@ registerBtn.addEventListener('click', () => {
             email: authEmail.value.trim().toLowerCase(), // Add email
             username: authUsername.value.trim(),         // Add display name
             password: authPassword.value,
-            guestSnapshot: (typeof window.loadGuestSnapshot === 'function') ? window.loadGuestSnapshot() : null
+            guestSnapshot: (typeof window.loadGuestSnapshot === 'function') ? window.loadGuestSnapshot() : null,
+            guideDone: (() => { try { return localStorage.getItem('aargon_guide_done') === '1'; } catch (e) { return false; } })()
         }));
     } else {
         authMessage.style.color = '#ff6b6b';
