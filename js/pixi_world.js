@@ -132,6 +132,9 @@ window.AargonYSort = (function () {
     var tilemapYSortMode = false;
     var tilemapRowPool = [];
     var tilemapRowPoolLimit = 2000;
+    var overheadSortRows = new Map(); // "gx,gy" -> base row of its overhead object
+    var overheadGroupsRev = -1;
+    var overheadGroupCount = 0;
     var bridgeDimmedSprites = new Set();
     var tilemapMapRev = -1;
     var tilemapEditorSig = '';
@@ -263,28 +266,84 @@ window.AargonYSort = (function () {
         row.removeChildren();
         if (row.parent) row.parent.removeChild(row);
         row.zIndex = 0;
+        row._tileRowKey = undefined;
         if (tilemapRowPool.length < tilemapRowPoolLimit) tilemapRowPool.push(row);
         else row.destroy({ children: false });
     }
 
-    function tilemapRowContainer(st, l, gy) {
+    // All tiles of a connected overhead object (layers 8-14) share one sort
+    // row: the bottom row of the object. The whole tree/building/statue is
+    // then either behind the player or in front of them, never split in half.
+    function rebuildOverheadSortGroups(map) {
+        overheadSortRows = new Map();
+        overheadGroupCount = 0;
+        if (!map) return;
+
+        var cellKeys = new Set();
+        map.forEach(function (td, key) {
+            if (!td) return;
+            var parts = String(key).split(',');
+            var l = Number(parts[2]);
+            if (l >= 8 && l <= 14) cellKeys.add(parts[0] + ',' + parts[1]);
+        });
+        if (!cellKeys.size) return;
+
+        var visited = new Set();
+        cellKeys.forEach(function (start) {
+            if (visited.has(start)) return;
+            var stack = [start];
+            visited.add(start);
+            var comp = [];
+            var baseRow = -Infinity;
+            while (stack.length) {
+                var cell = stack.pop();
+                comp.push(cell);
+                var p = cell.split(',');
+                var x = Number(p[0]);
+                var y = Number(p[1]);
+                if (y > baseRow) baseRow = y;
+                // 4-neighbour connectivity keeps separate diagonal trees apart.
+                var n1 = (x + 1) + ',' + y;
+                if (cellKeys.has(n1) && !visited.has(n1)) { visited.add(n1); stack.push(n1); }
+                var n2 = (x - 1) + ',' + y;
+                if (cellKeys.has(n2) && !visited.has(n2)) { visited.add(n2); stack.push(n2); }
+                var n3 = x + ',' + (y + 1);
+                if (cellKeys.has(n3) && !visited.has(n3)) { visited.add(n3); stack.push(n3); }
+                var n4 = x + ',' + (y - 1);
+                if (cellKeys.has(n4) && !visited.has(n4)) { visited.add(n4); stack.push(n4); }
+            }
+            for (var i = 0; i < comp.length; i++) overheadSortRows.set(comp[i], baseRow);
+            overheadGroupCount++;
+        });
+    }
+
+    function tilemapSortRow(l, gx, gy) {
+        if (l >= 8 && l <= 14) {
+            var base = overheadSortRows.get(gx + ',' + gy);
+            if (base !== undefined) return base;
+        }
+        return gy;
+    }
+
+    function tilemapRowContainer(st, l, rowKey) {
         if (!st.rows) st.rows = new Map();
-        var row = st.rows.get(gy);
+        var row = st.rows.get(rowKey);
         if (!row) {
             row = tilemapRowPool.pop();
             if (!row) row = new PIXI.Container();
             row.removeChildren();
             row.visible = true;
             row.alpha = 1;
-            row.zIndex = (gy + 1) * 100 + l;
-            st.rows.set(gy, row);
+            row.zIndex = (rowKey + 1) * 100 + l;
+            row._tileRowKey = rowKey;
+            st.rows.set(rowKey, row);
             tilemapYSortLayer.addChild(row);
         }
         return row;
     }
 
-    function tilemapSpriteParent(st, l, gy) {
-        if (tilemapYSortMode && l >= 2 && l <= 14) return tilemapRowContainer(st, l, gy);
+    function tilemapSpriteParent(st, l, gx, gy) {
+        if (tilemapYSortMode && l >= 2 && l <= 14) return tilemapRowContainer(st, l, tilemapSortRow(l, gx, gy));
         return st.container;
     }
 
@@ -355,7 +414,7 @@ window.AargonYSort = (function () {
             if (!sprite) sprite = new PIXI.Sprite();
             st.used.set(key, sprite);
         }
-        tilemapSpriteAttach(sprite, tilemapSpriteParent(st, l, gy));
+        tilemapSpriteAttach(sprite, tilemapSpriteParent(st, l, gx, gy));
         var tex = tilemapTexture(td.tileId);
         if (!tex) {
             sprite.visible = false;
@@ -429,20 +488,26 @@ window.AargonYSort = (function () {
         tilemapRemoveBounds = null;
     }
 
-    function tilemapPruneRows(minRow, maxRow) {
+    function tilemapPruneRows() {
         if (!tilemapLayers || !tilemapYSortMode) return;
         for (var l = 2; l <= 14; l++) {
             var st = tilemapLayers[l];
-            if (!st.rows) continue;
+            if (!st.rows || !st.rows.size) continue;
+            var needed = new Set();
+            st.used.forEach(function (sprite) {
+                if (sprite && sprite.parent && sprite.parent._tileRowKey !== undefined) {
+                    needed.add(sprite.parent._tileRowKey);
+                }
+            });
+            if (needed.size === st.rows.size) continue;
             var drop = [];
-            st.rows.forEach(function (row, gy) {
-                if (gy < minRow || gy > maxRow) drop.push(gy);
+            st.rows.forEach(function (row, key) {
+                if (!needed.has(key)) drop.push(key);
             });
             for (var i = 0; i < drop.length; i++) {
-                var gy = drop[i];
-                var row = st.rows.get(gy);
-                st.rows.delete(gy);
-                tilemapReleaseRow(row);
+                var key = drop[i];
+                tilemapReleaseRow(st.rows.get(key));
+                st.rows.delete(key);
             }
         }
     }
@@ -523,6 +588,11 @@ window.AargonYSort = (function () {
         if (window.mapStreamExpected && !window.mapStreamDone) return;
         var map = worldMapRef();
         if (!map) return;
+        var mapRev = window.AargonWorldMapRevision || 0;
+        if (overheadGroupsRev !== mapRev) {
+            rebuildOverheadSortGroups(map);
+            overheadGroupsRev = mapRev;
+        }
         processTilemapQueue();
         var w = Math.max(1, Number(state.screenW) || window.innerWidth);
         var h = Math.max(1, Number(state.screenH) || window.innerHeight);
@@ -576,7 +646,6 @@ window.AargonYSort = (function () {
             } catch (e) { hiddenSig = ''; }
         }
         var editorSig = editor ? (activeLayer + ':' + hiddenSig) : '';
-        var mapRev = window.AargonWorldMapRevision || 0;
         var sig = startCol + ',' + endCol + ',' + startRow + ',' + endRow + '|' + zoom + '|' + mapRev + '|' + editorSig;
         var now = performance.now();
         if (sig === lastTilemapSig && !tilemapNeedsRetry) return;
@@ -667,7 +736,7 @@ window.AargonYSort = (function () {
         }
         tilemapBounds = { startCol: startCol, endCol: endCol, startRow: startRow, endRow: endRow };
         tilemapRemoveBounds = { startCol: removeStartCol, endCol: removeEndCol, startRow: removeStartRow, endRow: removeEndRow };
-        tilemapPruneRows(removeStartRow, removeEndRow);
+        tilemapPruneRows();
         if (tilemapNeedsRetry) tilemapRefreshUsed(map);
         cullTilemap();
         lastTilemapSig = sig;
@@ -3905,6 +3974,7 @@ window.AargonYSort = (function () {
                 sig: lastTilemapSig,
                 filter: lastFilterMode,
                 ySort: tilemapYSortMode,
+                overheadGroups: overheadGroupCount,
                 bridgeDimmed: bridgeDimmedSprites.size
             };
         }
