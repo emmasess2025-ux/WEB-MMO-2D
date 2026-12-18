@@ -1714,6 +1714,93 @@ function drawCompanionSprite(ctx, owner, ownerScreenX, ownerScreenY, zoom) {
     }
 }
 
+// =========================================================
+// PUENTES (zonas bridge): triggers por lado N/S/E/W.
+// Cada lado es 'under' (al entrar -> puente transparente),
+// 'over' (al entrar -> normal) o 'none' (sin efecto).
+// Al salir de la zona siempre se restaura la opacidad.
+// El estado "under" activo se publica en window.__aargonBridgeUnder
+// para que Pixi aplique alpha a las capas del puente.
+// =========================================================
+window.__aargonBridgeStates = window.__aargonBridgeStates || {};
+window.__aargonBridgeUnder = window.__aargonBridgeUnder || [];
+
+function _bridgeSideRoles(zone) {
+    var s = (zone && zone.bridgeSides) || {};
+    return {
+        N: s.N || s.n || 'under',
+        S: s.S || s.s || 'under',
+        E: s.E || s.e || 'over',
+        W: s.W || s.w || 'over'
+    };
+}
+
+function _bridgePointInside(zone, x, y) {
+    return x >= zone.xMin && x <= zone.xMax && y >= zone.yMin && y <= zone.yMax;
+}
+
+function _bridgeCrossedSide(zone, prevX, prevY) {
+    // prevX/prevY is outside the rectangle; decide which side was crossed.
+    var dx = prevX < zone.xMin ? (zone.xMin - prevX) : (prevX > zone.xMax ? (prevX - zone.xMax) : 0);
+    var dy = prevY < zone.yMin ? (zone.yMin - prevY) : (prevY > zone.yMax ? (prevY - zone.yMax) : 0);
+    if (dx <= 0 && dy <= 0) return null;
+    if (dx > dy) return prevX < zone.xMin ? 'W' : 'E';
+    return prevY < zone.yMin ? 'N' : 'S';
+}
+
+function updateBridgeZones(x, y) {
+    var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
+    var states = window.__aargonBridgeStates || (window.__aargonBridgeStates = {});
+    var underList = [];
+    var seen = {};
+    for (var i = 0; i < zones.length; i++) {
+        var z = zones[i];
+        if (!z || z.zoneType !== 'bridge') continue;
+        var id = z._id || ('idx_' + i);
+        seen[id] = true;
+        var st = states[id];
+        if (!st) st = states[id] = { inside: false, under: false, lastX: x, lastY: y };
+
+        var inside = _bridgePointInside(z, x, y);
+        var jump = !isFinite(st.lastX) || !isFinite(st.lastY) || Math.hypot(x - st.lastX, y - st.lastY) > 64;
+        if (jump) {
+            // Teleport / respawn / first evaluation: sync inside state, never
+            // trigger a side while landing inside the rectangle.
+            st.inside = inside;
+            st.under = false;
+        } else if (inside && !st.inside) {
+            var side = _bridgeCrossedSide(z, st.lastX, st.lastY);
+            var role = side ? _bridgeSideRoles(z)[side] : 'none';
+            if (role === 'under') st.under = true;
+            else if (role === 'over') st.under = false;
+            st.inside = true;
+        } else if (!inside && st.inside) {
+            // Left the bridge zone: always restore opacity.
+            st.inside = false;
+            st.under = false;
+        }
+        st.lastX = x;
+        st.lastY = y;
+        if (!inside) st.under = false;
+
+        if (st.under) {
+            var op = (z.bridgeOpacity !== undefined && z.bridgeOpacity !== null) ? Number(z.bridgeOpacity) : 0.4;
+            if (!isFinite(op)) op = 0.4;
+            underList.push({
+                id: id,
+                xMin: z.xMin, xMax: z.xMax, yMin: z.yMin, yMax: z.yMax,
+                opacity: Math.max(0.05, Math.min(1, op)),
+                layers: Array.isArray(z.bridgeLayers) ? z.bridgeLayers : null
+            });
+        }
+    }
+    for (var k in states) {
+        if (!seen[k]) delete states[k];
+    }
+    window.__aargonBridgeUnder = underList;
+    return underList;
+}
+
 function executeTileLogic(logicTile, tileKey) {
     if (logicTile.triggerType === 'teleport') {
         player.isTeleporting = true;
@@ -2588,6 +2675,9 @@ function _real_update(currentTime) {
             }
         }
     }
+
+    // Bridge zones: evaluate after the final position/collision this frame.
+    updateBridgeZones(player.worldX, player.worldY);
 
     // Camera must use the final position after movement/collision this frame.
     // Without this, the camera is one frame behind and the player visibly jitters.

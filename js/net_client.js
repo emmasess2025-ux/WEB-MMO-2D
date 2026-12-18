@@ -2596,7 +2596,8 @@ function buildZoneUI() {
         dig: { name: "Zona de Excavación", icon: "⛏️", colorBorder: "rgba(139, 69, 19, 0.8)", colorFill: "rgba(139, 69, 19, 0.2)" },
         turf: { name: "Turf (Respawn Clan)", icon: "🏴", colorBorder: "rgba(231, 76, 60, 0.9)", colorFill: "rgba(231, 76, 60, 0.15)" },
         indoor: { name: "Interior / Techo", icon: "🏠", colorBorder: "rgba(52, 152, 219, 0.8)", colorFill: "rgba(52, 152, 219, 0.2)" },
-        npc: { name: "Zona NPC", icon: "🤖", colorBorder: "rgba(155, 89, 182, 0.8)", colorFill: "rgba(155, 89, 182, 0.2)" }
+        npc: { name: "Zona NPC", icon: "🤖", colorBorder: "rgba(155, 89, 182, 0.8)", colorFill: "rgba(155, 89, 182, 0.2)" },
+        bridge: { name: "Puente (Debajo/Encima)", icon: "🌉", colorBorder: "rgba(241, 196, 15, 0.9)", colorFill: "rgba(241, 196, 15, 0.15)" }
     };
 
     const configs = (window.ZONE_CONFIG && Object.keys(window.ZONE_CONFIG).length > 0)

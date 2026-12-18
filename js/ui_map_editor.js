@@ -390,6 +390,10 @@ const ZONE_DESCRIPTIONS = {
     npc: {
         en: "NPC Zone: Delimited area for creatures or NPCs to spawn and patrol.",
         es: "Zona de NPCs: Área delimitada para aparición y patrullaje de criaturas o NPCs."
+    },
+    bridge: {
+        en: "Bridge: Each side (N/S/E/W) is a trigger. Entering a 'under' side makes the overhead tiles inside transparent; entering an 'over' side does nothing; leaving restores opacity.",
+        es: "Puente: Cada lado (N/S/E/O) es un trigger. Entrar por un lado 'debajo' vuelve transparente el puente dentro de la zona; entrar por un lado 'encima' no cambia nada; al salir se restaura la opacidad."
     }
 };
 
@@ -410,7 +414,8 @@ const ZONE_LABELS = {
     dig: { en: 'Excavation Zone', es: 'Zona de Excavación' },
     turf: { en: 'Turf (Clan Respawn)', es: 'Turf (Respawn Clan)' },
     indoor: { en: 'Interior / Roof', es: 'Interior / Techo' },
-    npc: { en: 'NPC Zone', es: 'Zona NPC' }
+    npc: { en: 'NPC Zone', es: 'Zona NPC' },
+    bridge: { en: 'Bridge (Under/Over)', es: 'Puente (Debajo/Encima)' }
 };
 
 function zoneLabelForKey(key, config) {
@@ -488,6 +493,12 @@ const modalTurfFields = document.getElementById('modal-turf-fields');
 const modalTurfX = document.getElementById('modal-turf-x');
 const modalTurfY = document.getElementById('modal-turf-y');
 const modalTurfMyPosBtn = document.getElementById('modal-turf-my-pos-btn');
+const modalBridgeFields = document.getElementById('modal-bridge-fields');
+const bridgeSideN = document.getElementById('bridge-side-n');
+const bridgeSideS = document.getElementById('bridge-side-s');
+const bridgeSideE = document.getElementById('bridge-side-e');
+const bridgeSideW = document.getElementById('bridge-side-w');
+const bridgeOpacityInput = document.getElementById('bridge-opacity');
 const createZoneDimensions = document.getElementById('create-zone-dimensions');
 
 let lastZoneSelection = null;
@@ -526,6 +537,9 @@ function updateModalZoneTypeInfo() {
     }
     if (modalTurfFields) {
         modalTurfFields.style.display = (type === 'turf') ? 'block' : 'none';
+    }
+    if (modalBridgeFields) {
+        modalBridgeFields.style.display = (type === 'bridge') ? 'flex' : 'none';
     }
 }
 
@@ -627,6 +641,11 @@ if (btnMakeSafeZone) {
 
         if (modalTurfX) modalTurfX.value = '';
         if (modalTurfY) modalTurfY.value = '';
+        if (bridgeSideN) bridgeSideN.value = 'under';
+        if (bridgeSideS) bridgeSideS.value = 'under';
+        if (bridgeSideE) bridgeSideE.value = 'over';
+        if (bridgeSideW) bridgeSideW.value = 'over';
+        if (bridgeOpacityInput) bridgeOpacityInput.value = '0.4';
 
         const toolbarType = zoneTypeSelect ? zoneTypeSelect.value : 'safe';
         if (modalZoneTypeSelect && toolbarType) {
@@ -697,6 +716,19 @@ if (modalConfirmZoneBtn) {
         if (zType === 'turf') {
             payload.spawnX = spawnX;
             payload.spawnY = spawnY;
+        }
+        if (zType === 'bridge') {
+            const normSide = (val, fallback) => (val === 'under' || val === 'over' || val === 'none') ? val : fallback;
+            payload.bridgeSides = {
+                N: normSide(bridgeSideN ? bridgeSideN.value : 'under', 'under'),
+                S: normSide(bridgeSideS ? bridgeSideS.value : 'under', 'under'),
+                E: normSide(bridgeSideE ? bridgeSideE.value : 'over', 'over'),
+                W: normSide(bridgeSideW ? bridgeSideW.value : 'over', 'over')
+            };
+            let op = bridgeOpacityInput ? parseFloat(bridgeOpacityInput.value) : 0.4;
+            if (!isFinite(op)) op = 0.4;
+            payload.bridgeOpacity = Math.max(0.05, Math.min(1, op));
+            payload.bridgeLayers = [8, 9, 10, 11, 12, 13, 14];
         }
 
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1048,6 +1080,7 @@ function handleEditStart(clientX, clientY) {
             if (zone.zoneType === 'trash') icon = "🗑️";
             if (zone.zoneType === 'npc') icon = "🤖";
             if (zone.zoneType === 'indoor') icon = "🏠";
+            if (zone.zoneType === 'bridge') icon = "🌉";
 
             document.getElementById('sz-inspector-name').innerText = `${icon} ${zone.name}`;
 

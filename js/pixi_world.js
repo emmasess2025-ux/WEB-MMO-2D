@@ -17,6 +17,16 @@ window.AargonTilemapFloor = (function () {
         return true;
     }
 })();
+// Global Y-sort: layers 2-14 and entities are ordered by Y (feet row).
+// Layers 0-1 stay as the floor. Use ?ysort=0 as a quick fallback.
+window.AargonYSort = (function () {
+    try {
+        var v = new URLSearchParams(window.location.search).get('ysort');
+        return v !== '0';
+    } catch (e) {
+        return true;
+    }
+})();
 (function () {
     'use strict';
 
@@ -27,6 +37,7 @@ window.AargonTilemapFloor = (function () {
     var app = null;
     var worldLayer = null;
     var chunkLayer = null;
+    var tilemapYSortLayer = null;
     var groundItemLayer = null;
     var holeLayer = null;
     var holeGraphics = null;
@@ -118,6 +129,10 @@ window.AargonTilemapFloor = (function () {
     var tilemapBounds = null;
     var tilemapRemoveBounds = null;
     var tilemapVisibleBounds = null;
+    var tilemapYSortMode = false;
+    var tilemapRowPool = [];
+    var tilemapRowPoolLimit = 2000;
+    var bridgeDimmedSprites = new Set();
     var tilemapMapRev = -1;
     var tilemapEditorSig = '';
     var tileTextureCache = new Map();
@@ -197,13 +212,17 @@ window.AargonTilemapFloor = (function () {
         return tex;
     }
 
+    function tilemapLegacyParent(l) {
+        return l < 8 ? chunkLayer : overheadLayer;
+    }
+
     function ensureTilemapLayers() {
         if (tilemapLayers) return;
         tilemapLayers = [];
         for (var l = 0; l < 16; l++) {
             var container = new PIXI.Container();
-            (l < 8 ? chunkLayer : overheadLayer).addChild(container);
-            tilemapLayers.push({ container: container, used: new Map(), free: [] });
+            tilemapLegacyParent(l).addChild(container);
+            tilemapLayers.push({ container: container, rows: null, used: new Map(), free: [] });
         }
     }
 
@@ -218,8 +237,111 @@ window.AargonTilemapFloor = (function () {
         if (!tilemapLayers) return;
         for (var l = 0; l < 16; l++) {
             var st = tilemapLayers[l];
-            st.container.visible = editor ? !tilemapIsHidden(hidden, l) : (l !== 15);
-            st.container.alpha = editor ? ((l === activeLayer) ? 1 : 0.3) : 1;
+            var vis = editor ? !tilemapIsHidden(hidden, l) : (l !== 15);
+            var alpha = editor ? ((l === activeLayer) ? 1 : 0.3) : 1;
+            if (st.container) {
+                st.container.visible = vis;
+                st.container.alpha = alpha;
+            }
+            if (st.rows) {
+                st.rows.forEach(function (row) {
+                    row.visible = vis;
+                    row.alpha = alpha;
+                });
+            }
+        }
+    }
+
+    function tilemapSpriteAttach(sprite, parent) {
+        if (sprite.parent === parent) return;
+        if (sprite.parent) sprite.parent.removeChild(sprite);
+        parent.addChild(sprite);
+    }
+
+    function tilemapReleaseRow(row) {
+        if (!row) return;
+        row.removeChildren();
+        if (row.parent) row.parent.removeChild(row);
+        row.zIndex = 0;
+        if (tilemapRowPool.length < tilemapRowPoolLimit) tilemapRowPool.push(row);
+        else row.destroy({ children: false });
+    }
+
+    function tilemapRowContainer(st, l, gy) {
+        if (!st.rows) st.rows = new Map();
+        var row = st.rows.get(gy);
+        if (!row) {
+            row = tilemapRowPool.pop();
+            if (!row) row = new PIXI.Container();
+            row.removeChildren();
+            row.visible = true;
+            row.alpha = 1;
+            row.zIndex = (gy + 1) * 100 + l;
+            st.rows.set(gy, row);
+            tilemapYSortLayer.addChild(row);
+        }
+        return row;
+    }
+
+    function tilemapSpriteParent(st, l, gy) {
+        if (tilemapYSortMode && l >= 2 && l <= 14) return tilemapRowContainer(st, l, gy);
+        return st.container;
+    }
+
+    function setTilemapYSortMode(on) {
+        on = !!on;
+        if (tilemapYSortMode === on) return;
+        tilemapYSortMode = on;
+        if (tilemapLayers) {
+            for (var l = 0; l < 16; l++) {
+                if (l < 2 || l > 14) continue;
+                var st = tilemapLayers[l];
+                if (on) {
+                    if (st.container) {
+                        // Pooled sprites keep living in st.free; detach them
+                        // before dropping the legacy per-layer container.
+                        while (st.container.children && st.container.children.length) {
+                            st.container.removeChild(st.container.children[0]);
+                        }
+                        if (st.container.parent) st.container.parent.removeChild(st.container);
+                        st.container.destroy({ children: false });
+                        st.container = null;
+                    }
+                    if (!st.rows) st.rows = new Map();
+                } else {
+                    if (st.rows) {
+                        st.rows.forEach(function (row) { tilemapReleaseRow(row); });
+                        st.rows.clear();
+                        st.rows = null;
+                    }
+                    if (!st.container) {
+                        st.container = new PIXI.Container();
+                        tilemapLegacyParent(l).addChild(st.container);
+                    }
+                }
+            }
+        }
+        var ep = on ? tilemapYSortLayer : entityLayer;
+        if (ep) {
+            entityRecords.forEach(function (rec) {
+                if (!rec || !rec.container) return;
+                if (rec.container.parent !== ep) {
+                    if (rec.container.parent) rec.container.parent.removeChild(rec.container);
+                    ep.addChild(rec.container);
+                }
+                applyEntitySort(rec);
+            });
+        }
+        var cp = on ? tilemapYSortLayer : companionLayer;
+        if (cp) {
+            companionRecords.forEach(function (rec) {
+                if (!rec || !rec.sprite) return;
+                if (rec.sprite.parent !== cp) {
+                    if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+                    cp.addChild(rec.sprite);
+                }
+                applyCompanionSort(rec);
+            });
         }
     }
 
@@ -230,12 +352,10 @@ window.AargonTilemapFloor = (function () {
         var sprite = st.used.get(key);
         if (!sprite) {
             sprite = st.free.pop();
-            if (!sprite) {
-                sprite = new PIXI.Sprite();
-                st.container.addChild(sprite);
-            }
+            if (!sprite) sprite = new PIXI.Sprite();
             st.used.set(key, sprite);
         }
+        tilemapSpriteAttach(sprite, tilemapSpriteParent(st, l, gy));
         var tex = tilemapTexture(td.tileId);
         if (!tex) {
             sprite.visible = false;
@@ -291,13 +411,40 @@ window.AargonTilemapFloor = (function () {
         if (!tilemapLayers) return;
         for (var l = 0; l < tilemapLayers.length; l++) {
             var st = tilemapLayers[l];
-            st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
-            st.used.clear();
+            if (st.rows) {
+                // Row containers hold both used and pooled sprites. Detach them
+                // all, recycle the containers, then pool the used sprites.
+                st.rows.forEach(function (row) { tilemapReleaseRow(row); });
+                st.rows.clear();
+                st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
+                st.used.clear();
+            } else {
+                st.used.forEach(function (sprite) { sprite.visible = false; st.free.push(sprite); });
+                st.used.clear();
+            }
         }
         tilemapAddQueue.length = 0;
         tilemapQueued.clear();
         tilemapBounds = null;
         tilemapRemoveBounds = null;
+    }
+
+    function tilemapPruneRows(minRow, maxRow) {
+        if (!tilemapLayers || !tilemapYSortMode) return;
+        for (var l = 2; l <= 14; l++) {
+            var st = tilemapLayers[l];
+            if (!st.rows) continue;
+            var drop = [];
+            st.rows.forEach(function (row, gy) {
+                if (gy < minRow || gy > maxRow) drop.push(gy);
+            });
+            for (var i = 0; i < drop.length; i++) {
+                var gy = drop[i];
+                var row = st.rows.get(gy);
+                st.rows.delete(gy);
+                tilemapReleaseRow(row);
+            }
+        }
     }
 
     function tilemapRemoveBand(x0, x1, y0, y1, maxLayer) {
@@ -409,6 +556,15 @@ window.AargonTilemapFloor = (function () {
 
         var ed = state.editor || null;
         var editor = !!(ed && window.AargonEditorPixiActive);
+        var wantYSort = !editor && window.AargonYSort !== false;
+        if (wantYSort !== tilemapYSortMode) {
+            tilemapClearAll();
+            setTilemapYSortMode(wantYSort);
+            tilemapMapRev = -1;
+            tilemapEditorSig = '';
+            lastTilemapSig = '';
+            tilemapNeedsRetry = false;
+        }
         var hidden = editor ? ed.hiddenLayers : null;
         var activeLayer = editor ? Number(ed.activeLayer) : -1;
         var hiddenSig = '';
@@ -511,6 +667,7 @@ window.AargonTilemapFloor = (function () {
         }
         tilemapBounds = { startCol: startCol, endCol: endCol, startRow: startRow, endRow: endRow };
         tilemapRemoveBounds = { startCol: removeStartCol, endCol: removeEndCol, startRow: removeStartRow, endRow: removeEndRow };
+        tilemapPruneRows(removeStartRow, removeEndRow);
         if (tilemapNeedsRetry) tilemapRefreshUsed(map);
         cullTilemap();
         lastTilemapSig = sig;
@@ -776,6 +933,38 @@ window.AargonTilemapFloor = (function () {
         }
     }
 
+    function entityParentContainer() {
+        return (tilemapYSortMode && tilemapYSortLayer) ? tilemapYSortLayer : entityLayer;
+    }
+
+    function companionParentContainer() {
+        return (tilemapYSortMode && tilemapYSortLayer) ? tilemapYSortLayer : companionLayer;
+    }
+
+    // Y-sort key for a player/NPC: the tile row of their feet/hitbox center.
+    // Row containers for tile row gy use zIndex (gy+1)*100 + layer, so an
+    // entity at row r (z = r*100 + 50) is behind tiles on its own row and
+    // below, and in front of every tile row above it.
+    function applyEntitySort(rec) {
+        if (!rec || !rec.container) return;
+        if (!tilemapYSortMode) {
+            rec.container.zIndex = rec.isLocal ? 1000 : 10;
+            return;
+        }
+        var row = Math.floor((Number(rec.sortBaseY) || 0) / tileSizeRef());
+        rec.container.zIndex = row * 100 + 50 + (rec.isLocal ? 0.5 : 0);
+    }
+
+    function applyCompanionSort(rec) {
+        if (!rec || !rec.sprite) return;
+        if (!tilemapYSortMode) {
+            rec.sprite.zIndex = 0;
+            return;
+        }
+        var row = Math.floor((Number(rec.sortBaseY) || 0) / tileSizeRef());
+        rec.sprite.zIndex = row * 100 + 40;
+    }
+
     function makeEntityRecord(key, isLocal) {
         var container = new PIXI.Container();
         container.sortableChildren = true;
@@ -831,7 +1020,7 @@ window.AargonTilemapFloor = (function () {
         hit.visible = false;
 
         container.addChild(mount, body, head, hat, accessoryC, weaponC, handC, shield, hit);
-        entityLayer.addChild(container);
+        (entityParentContainer() || entityLayer).addChild(container);
 
         return {
             key: key,
@@ -1286,6 +1475,8 @@ window.AargonTilemapFloor = (function () {
         } catch (e) { }
 
         if (typeof rec.container.sortChildren === 'function') rec.container.sortChildren();
+        rec.sortBaseY = baseY + 3;
+        applyEntitySort(rec);
     }
 
     function getEntityRecord(key, isLocal) {
@@ -1530,7 +1721,7 @@ window.AargonTilemapFloor = (function () {
         sprite.anchor.set(0.5);
         sprite.width = 32;
         sprite.height = 32;
-        companionLayer.addChild(sprite);
+        (companionParentContainer() || companionLayer).addChild(sprite);
         return { key: key, sprite: sprite };
     }
 
@@ -1723,6 +1914,8 @@ window.AargonTilemapFloor = (function () {
         rec.sprite.width = 32;
         rec.sprite.height = 32;
         rec.sprite.position.set(st.wx, st.wy);
+        rec.sortBaseY = st.wy + 3;
+        applyCompanionSort(rec);
     }
 
     function projectilesRef() {
@@ -2960,6 +3153,29 @@ window.AargonTilemapFloor = (function () {
                 .fill({ color: fill.color, alpha: fill.alpha })
                 .stroke({ width: Math.max(1, 2 / zoom), color: border.color, alpha: border.alpha });
 
+            if (zType === 'bridge') {
+                var sides = zone.bridgeSides || {};
+                var sideRoles = {
+                    N: sides.N || 'under',
+                    S: sides.S || 'under',
+                    E: sides.E || 'over',
+                    W: sides.W || 'over'
+                };
+                var roleColors = { under: 0x00e5ff, over: 0x2ecc71, none: 0x7f8c8d };
+                var sideWidth = Math.max(2, 5 / zoom);
+                var zx0 = Number(zone.xMin), zy0 = Number(zone.yMin), zx1 = Number(zone.xMax), zy1 = Number(zone.yMax);
+                var drawSide = function (role, x1, y1, x2, y2) {
+                    editorZoneGraphics
+                        .moveTo(x1, y1)
+                        .lineTo(x2, y2)
+                        .stroke({ width: sideWidth, color: roleColors[role] || 0x7f8c8d, alpha: 0.95 });
+                };
+                drawSide(sideRoles.N, zx0, zy0, zx1, zy0);
+                drawSide(sideRoles.S, zx0, zy1, zx1, zy1);
+                drawSide(sideRoles.W, zx0, zy0, zx0, zy1);
+                drawSide(sideRoles.E, zx1, zy0, zx1, zy1);
+            }
+
             if (editorZoneLabelLayer && zone.name) {
                 var style = labelTextStyle(config.colorBorder || '#ffffff', 10, 3);
                 var label = new PIXI.Text({ text: (config.icon || '') + ' ' + zone.name, style: style });
@@ -3230,6 +3446,14 @@ window.AargonTilemapFloor = (function () {
             hash = editorHashMix(hash, name.length * 131 + type.length);
             for (var c = 0; c < name.length; c++) hash = editorHashMix(hash, name.charCodeAt(c));
             for (var t = 0; t < type.length; t++) hash = editorHashMix(hash, type.charCodeAt(t));
+            if (z.zoneType === 'bridge') {
+                var bs = z.bridgeSides || {};
+                hash = editorHashMix(hash, (z.bridgeOpacity !== undefined ? z.bridgeOpacity : 0.4) * 100);
+                ['N', 'S', 'E', 'W'].forEach(function (side) {
+                    var role = String(bs[side] || '');
+                    for (var r = 0; r < role.length; r++) hash = editorHashMix(hash, role.charCodeAt(r));
+                });
+            }
         }
         return (hash >>> 0).toString(36);
     }
@@ -3378,6 +3602,76 @@ window.AargonTilemapFloor = (function () {
         return ready;
     }
 
+    // Bridge zones: when the local player is "under" a bridge, dim the
+    // overhead tiles inside that rectangle (default layers 8-14, alpha 0.4).
+    // Called every frame after syncTilemap so newly streamed tiles are covered.
+    function applyBridgeAlpha() {
+        var list = window.__aargonBridgeUnder;
+        var desired = null;
+        if (list && list.length && tilemapLayers) {
+            desired = new Map();
+            var TS = tileSizeRef();
+            var defaultLayers = [8, 9, 10, 11, 12, 13, 14];
+            for (var i = 0; i < list.length; i++) {
+                var z = list[i];
+                if (!z) continue;
+                var xMin = Number(z.xMin) || 0;
+                var xMax = Number(z.xMax) || 0;
+                var yMin = Number(z.yMin) || 0;
+                var yMax = Number(z.yMax) || 0;
+                if (!(xMax > xMin) || !(yMax > yMin)) continue;
+                var opacity = (z.opacity !== undefined && z.opacity !== null) ? Number(z.opacity) : 0.4;
+                if (!isFinite(opacity)) opacity = 0.4;
+                opacity = Math.max(0.05, Math.min(1, opacity));
+                if (opacity >= 1) continue;
+
+                var layers = (Array.isArray(z.layers) && z.layers.length) ? z.layers : defaultLayers;
+                var x0 = Math.floor(xMin / TS);
+                var x1 = Math.floor((xMax - 0.001) / TS);
+                var y0 = Math.floor(yMin / TS);
+                var y1 = Math.floor((yMax - 0.001) / TS);
+
+                for (var li = 0; li < layers.length; li++) {
+                    var l = Number(layers[li]);
+                    var st = tilemapLayers[l];
+                    if (!st) continue;
+                    for (var gy = y0; gy <= y1; gy++) {
+                        for (var gx = x0; gx <= x1; gx++) {
+                            var sprite = st.used.get(gx + ',' + gy);
+                            if (!sprite) continue;
+                            var prev = desired.get(sprite);
+                            if (prev === undefined || opacity < prev) desired.set(sprite, opacity);
+                        }
+                    }
+                }
+            }
+        }
+
+        var changed = false;
+        var restore = [];
+        bridgeDimmedSprites.forEach(function (sprite) {
+            if (!desired || !desired.has(sprite)) restore.push(sprite);
+        });
+        for (var r = 0; r < restore.length; r++) {
+            var sp = restore[r];
+            if (sp && sp.alpha !== 1) {
+                sp.alpha = 1;
+                changed = true;
+            }
+            bridgeDimmedSprites.delete(sp);
+        }
+        if (desired) {
+            desired.forEach(function (op, sprite) {
+                if (sprite.alpha !== op) {
+                    sprite.alpha = op;
+                    changed = true;
+                }
+                bridgeDimmedSprites.add(sprite);
+            });
+        }
+        return changed;
+    }
+
     function renderFrame(state) {
         if (failed || !app) return false;
         if (!ready && !checkReady()) return false;
@@ -3399,9 +3693,11 @@ window.AargonTilemapFloor = (function () {
             if (window.AargonTilemapFloor) {
                 syncTilemap(state);
                 applyTilemapFilter(zoom);
+                if (applyBridgeAlpha()) dirty = true;
             } else {
                 syncChunks();
                 syncOverheadChunks();
+                if (applyBridgeAlpha()) dirty = true;
                 applyChunkFilter(zoom);
                 if (!warmBoostUntil) warmBoostUntil = performance.now() + 3000;
                 var warmLimit = (performance.now() < warmBoostUntil) ? 4 : ((typeof isTouchDevice !== 'undefined' && isTouchDevice) ? 1 : 2);
@@ -3523,6 +3819,52 @@ window.AargonTilemapFloor = (function () {
                 resolution: lastRes
             };
         },
+        debugTileSprite: function (l, gx, gy) {
+            if (!tilemapLayers || !tilemapLayers[l]) return null;
+            var st = tilemapLayers[l];
+            var sp = st.used.get(gx + ',' + gy);
+            if (!sp) return null;
+            return {
+                layer: l, gx: gx, gy: gy,
+                visible: sp.visible, alpha: sp.alpha, z: sp.zIndex, x: sp.x, y: sp.y, w: sp.width, h: sp.height,
+                parentIsRow: !!(sp.parent && sp.parent.parent === tilemapYSortLayer),
+                parentZ: sp.parent ? sp.parent.zIndex : null,
+                parentVisible: sp.parent ? sp.parent.visible : null,
+                parentAlpha: sp.parent ? sp.parent.alpha : null,
+                parentCount: sp.parent && sp.parent.children ? sp.parent.children.length : null
+            };
+        },
+        debugYSort: function () {
+            var ents = [];
+            entityRecords.forEach(function (rec, key) {
+                ents.push({
+                    key: key,
+                    local: rec.isLocal,
+                    visible: rec.container.visible,
+                    parent: rec.container.parent === tilemapYSortLayer ? 'ysort' : (rec.container.parent === entityLayer ? 'entityLayer' : 'other'),
+                    z: rec.container.zIndex,
+                    x: rec.container.x,
+                    y: rec.container.y,
+                    sortBaseY: rec.sortBaseY,
+                    bodyVisible: rec.body.visible,
+                    bodyTex: !!rec.body.texture,
+                    headVisible: rec.head.visible,
+                    headTex: !!rec.head.texture
+                });
+            });
+            return {
+                ysortMode: tilemapYSortMode,
+                layerChildren: tilemapYSortLayer ? tilemapYSortLayer.children.length : -1,
+                layerVisible: tilemapYSortLayer ? tilemapYSortLayer.visible : null,
+                layerAlpha: tilemapYSortLayer ? tilemapYSortLayer.alpha : null,
+                layerParent: tilemapYSortLayer && tilemapYSortLayer.parent ? (tilemapYSortLayer.parent === worldLayer ? 'worldLayer' : 'other') : null,
+                worldChildren: worldLayer ? worldLayer.children.map(function (c) {
+                    var name = c === tilemapYSortLayer ? 'ysort' : c === entityLayer ? 'entities' : c === overheadLayer ? 'overhead' : c === chunkLayer ? 'chunk' : c === companionLayer ? 'companions' : c === labelLayer ? 'labels' : c === shopLayer ? 'shops' : c === groundItemLayer ? 'ground' : c === holeLayer ? 'holes' : c === projectileLayer ? 'projectiles' : c === baseLayer ? 'bases' : c === fxTopLayer ? 'fxTop' : c === damageLayer ? 'damage' : c === editorOverlayLayer ? 'editor' : 'other';
+                    return name + ':' + (c.visible ? 'v' : 'h');
+                }) : null,
+                entities: ents
+            };
+        },
         debugChunkWarm: function () {
             return {
                 queued: warmQueue.length,
@@ -3561,7 +3903,9 @@ window.AargonTilemapFloor = (function () {
                 fullBuilds: tilemapFullBuilds,
                 queue: tilemapAddQueue.length,
                 sig: lastTilemapSig,
-                filter: lastFilterMode
+                filter: lastFilterMode,
+                ySort: tilemapYSortMode,
+                bridgeDimmed: bridgeDimmedSprites.size
             };
         }
     };
@@ -3615,6 +3959,8 @@ window.AargonTilemapFloor = (function () {
             shopLayer = new PIXI.Container();
             groundItemLayer = new PIXI.Container();
             holeLayer = new PIXI.Container();
+            tilemapYSortLayer = new PIXI.Container();
+            tilemapYSortLayer.sortableChildren = true;
             entityLayer = new PIXI.Container();
             entityLayer.sortableChildren = true;
             companionLayer = new PIXI.Container();
@@ -3665,7 +4011,7 @@ window.AargonTilemapFloor = (function () {
                 editorZoneLabelLayer
             );
 
-            worldLayer.addChild(chunkLayer, shopLayer, groundItemLayer, holeLayer, companionLayer, entityLayer, projectileLayer, overheadLayer, baseLayer, fxTopLayer, labelLayer, damageLayer, editorOverlayLayer);
+            worldLayer.addChild(chunkLayer, shopLayer, groundItemLayer, holeLayer, tilemapYSortLayer, companionLayer, entityLayer, projectileLayer, overheadLayer, baseLayer, fxTopLayer, labelLayer, damageLayer, editorOverlayLayer);
             app.stage.addChild(worldLayer);
 
             // Remote squad logos cannot become WebGL textures without CORS.
