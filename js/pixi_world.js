@@ -863,19 +863,20 @@ window.AargonYSort = (function () {
         return true;
     }
 
-    // Remote player under a bridge: if the bridge art lives on a low floor
-    // layer (0-7), draw the remote player in the under-bridge container just
-    // below that layer's container. The bridge art then covers them naturally
-    // (opaque where painted, transparent pixels let them peek through) and the
-    // parts that stick outside the bridge art remain visible.
-    function remoteUnderBridgeParent(p) {
+    function safeZonesRef() {
+        try { return safeZones || []; } catch (e) { return window.safeZones || []; }
+    }
+
+    // Returns the under-bridge container just below the lowest bridge layer
+    // (0-7) among the given bridge zone ids, or null if none is a low layer.
+    function underBridgeParentForZoneIds(ids) {
         if (!tilemapLayers || !tilemapUnderBridgeContainers || !window.AargonTilemapFloor) return null;
-        if (!p || !Array.isArray(p.underBridges) || !p.underBridges.length) return null;
-        var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
+        if (!ids || !ids.length) return null;
+        var zones = safeZonesRef();
         if (!zones || !zones.length) return null;
         var minLayer = 99;
-        for (var i = 0; i < p.underBridges.length; i++) {
-            var zid = String(p.underBridges[i]);
+        for (var i = 0; i < ids.length; i++) {
+            var zid = String(ids[i]);
             for (var j = 0; j < zones.length; j++) {
                 var z = zones[j];
                 if (!z || z.zoneType !== 'bridge' || String(z._id) !== zid) continue;
@@ -888,6 +889,87 @@ window.AargonYSort = (function () {
         }
         if (minLayer > 7) return null;
         return tilemapUnderBridgeContainers[minLayer] || null;
+    }
+
+    function remoteUnderBridgeParent(p) {
+        if (!p || !Array.isArray(p.underBridges) || !p.underBridges.length) return null;
+        return underBridgeParentForZoneIds(p.underBridges);
+    }
+
+    // Local player under a bridge: use the active under list layers directly.
+    function localUnderBridgeParent() {
+        if (!tilemapLayers || !tilemapUnderBridgeContainers || !window.AargonTilemapFloor) return null;
+        var list = window.__aargonBridgeUnder;
+        if (!list || !list.length) return null;
+        var minLayer = 99;
+        for (var i = 0; i < list.length; i++) {
+            var z = list[i];
+            if (!z) continue;
+            var layers = (Array.isArray(z.layers) && z.layers.length) ? z.layers : [8, 9, 10, 11, 12, 13, 14];
+            for (var k = 0; k < layers.length; k++) {
+                var l = Number(layers[k]);
+                if (isFinite(l) && l >= 0 && l <= 7 && l < minLayer) minLayer = l;
+            }
+        }
+        if (minLayer > 7) return null;
+        return tilemapUnderBridgeContainers[minLayer] || null;
+    }
+
+    // Boba/companions follow the same bridge side triggers with their own
+    // position, so they stay under the bridge art until they actually leave.
+    function companionBridgeZoneUnder(rec, x, y) {
+        var zones = safeZonesRef();
+        if (!zones || !zones.length) { rec.underBridgeZones = []; return; }
+        if (!rec.bridgeStates) rec.bridgeStates = {};
+        var states = rec.bridgeStates;
+        var under = [];
+        var seen = {};
+        for (var i = 0; i < zones.length; i++) {
+            var z = zones[i];
+            if (!z || z.zoneType !== 'bridge') continue;
+            var id = z._id || ('idx_' + i);
+            seen[id] = true;
+            var st = states[id];
+            if (!st) st = states[id] = { inside: false, under: false, lastX: x, lastY: y };
+            var inside = x >= z.xMin && x <= z.xMax && y >= z.yMin && y <= z.yMax;
+            var jump = !isFinite(st.lastX) || !isFinite(st.lastY) || Math.hypot(x - st.lastX, y - st.lastY) > 64;
+            if (jump) {
+                st.inside = inside;
+                st.under = false;
+            } else if (inside && !st.inside) {
+                var px = st.lastX, py = st.lastY;
+                var dx = px < z.xMin ? (z.xMin - px) : (px > z.xMax ? (px - z.xMax) : 0);
+                var dy = py < z.yMin ? (z.yMin - py) : (py > z.yMax ? (py - z.yMax) : 0);
+                var side = null;
+                if (dx > 0 || dy > 0) {
+                    if (dx > dy) side = px < z.xMin ? 'W' : 'E';
+                    else side = py < z.yMin ? 'N' : 'S';
+                }
+                var s = z.bridgeSides || {};
+                var role = 'none';
+                if (side === 'N') role = s.N || 'under';
+                else if (side === 'S') role = s.S || 'under';
+                else if (side === 'E') role = s.E || 'over';
+                else if (side === 'W') role = s.W || 'over';
+                if (role === 'under') st.under = true;
+                else if (role === 'over') st.under = false;
+                st.inside = true;
+            } else if (!inside && st.inside) {
+                st.inside = false;
+                st.under = false;
+            }
+            st.lastX = x;
+            st.lastY = y;
+            if (!inside) st.under = false;
+            if (st.under) under.push(String(id));
+        }
+        for (var k in states) { if (!seen[k]) delete states[k]; }
+        rec.underBridgeZones = under;
+    }
+
+    function companionUnderBridgeParent(rec) {
+        if (!rec || !Array.isArray(rec.underBridgeZones) || !rec.underBridgeZones.length) return null;
+        return underBridgeParentForZoneIds(rec.underBridgeZones);
     }
 
     function skeletonRef() {
@@ -1776,7 +1858,7 @@ window.AargonYSort = (function () {
         sprite.width = 32;
         sprite.height = 32;
         (companionParentContainer() || companionLayer).addChild(sprite);
-        return { key: key, sprite: sprite };
+        return { key: key, sprite: sprite, bridgeStates: {}, underBridgeZones: [] };
     }
 
     function updateCompanionRecord(rec, owner, img, i, isLocal) {
@@ -1969,6 +2051,7 @@ window.AargonYSort = (function () {
         rec.sprite.height = 32;
         rec.sprite.position.set(st.wx, st.wy);
         rec.sortBaseY = st.wy + 3;
+        companionBridgeZoneUnder(rec, st.wx, st.wy);
         applyCompanionSort(rec);
     }
 
@@ -2851,12 +2934,10 @@ window.AargonYSort = (function () {
                 companionRecords.set(item.key, rec);
             }
             updateCompanionRecord(rec, item.owner, item.img, item.index, item.isLocal);
-            if (!item.isLocal) {
-                var compTarget = remoteUnderBridgeParent(item.owner) || companionParentContainer();
-                if (compTarget && rec.sprite.parent !== compTarget) {
-                    if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
-                    compTarget.addChild(rec.sprite);
-                }
+            var compTarget = companionUnderBridgeParent(rec) || companionParentContainer();
+            if (compTarget && rec.sprite.parent !== compTarget) {
+                if (rec.sprite.parent) rec.sprite.parent.removeChild(rec.sprite);
+                compTarget.addChild(rec.sprite);
             }
         }
 
@@ -2912,7 +2993,13 @@ window.AargonYSort = (function () {
         }
 
         active.add('local');
-        updateEntityRecord(getEntityRecord('local', true), local, true);
+        var localRec = getEntityRecord('local', true);
+        updateEntityRecord(localRec, local, true);
+        var localTarget = localUnderBridgeParent() || entityParentContainer();
+        if (localTarget && localRec.container.parent !== localTarget) {
+            if (localRec.container.parent) localRec.container.parent.removeChild(localRec.container);
+            localTarget.addChild(localRec.container);
+        }
 
         entityRecords.forEach(function (rec, key) {
             if (active.has(key)) return;
@@ -3679,17 +3766,16 @@ window.AargonYSort = (function () {
     }
 
     // Bridge zones: when the local player is "under", the selected layers'
-    // tiles inside the zone fade smoothly to the configured opacity. Tiles on
-    // layers 0-7 (painted below the player) are temporarily drawn above the
-    // player while under, so the semi-transparent bridge appears over them.
+    // tiles inside the zone fade smoothly to the configured opacity in place.
+    // Under-players (local, Boba, remote) are moved to the under-bridge
+    // container just below the bridge layer, so the bridge art covers them
+    // while players above the bridge stay normally above the bridge layer.
     // Called every frame after syncTilemap so newly streamed tiles are covered.
     function applyBridgeAlpha(nowMs) {
         var list = window.__aargonBridgeUnder;
         var desired = null;
-        var desiredOver = null;
         if (list && list.length && tilemapLayers) {
             desired = new Map();
-            desiredOver = new Map();
             var TS = tileSizeRef();
             var defaultLayers = [8, 9, 10, 11, 12, 13, 14];
             for (var i = 0; i < list.length; i++) {
@@ -3715,14 +3801,12 @@ window.AargonYSort = (function () {
                     var l = Number(layers[li]);
                     var st = tilemapLayers[l];
                     if (!st) continue;
-                    var drawOverPlayer = (l <= 7) && !!bridgeAboveLayer;
                     for (var gy = y0; gy <= y1; gy++) {
                         for (var gx = x0; gx <= x1; gx++) {
                             var sprite = st.used.get(gx + ',' + gy);
                             if (!sprite) continue;
                             var prev = desired.get(sprite);
                             if (prev === undefined || opacity < prev) desired.set(sprite, opacity);
-                            if (drawOverPlayer && !desiredOver.has(sprite)) desiredOver.set(sprite, st.container || null);
                         }
                     }
                 }
@@ -3740,24 +3824,10 @@ window.AargonYSort = (function () {
             desired.forEach(function (op, sprite) {
                 var entry = bridgeSpriteFx.get(sprite);
                 if (!entry) {
-                    entry = { target: 1, origParent: null, fallbackParent: null };
+                    entry = { target: 1 };
                     bridgeSpriteFx.set(sprite, entry);
                 }
                 entry.target = op;
-                if (desiredOver && desiredOver.has(sprite)) {
-                    if (!entry.fallbackParent) entry.fallbackParent = desiredOver.get(sprite) || null;
-                    if (sprite.parent !== bridgeAboveLayer) {
-                        entry.origParent = sprite.parent || null;
-                        tilemapSpriteAttach(sprite, bridgeAboveLayer);
-                        changed = true;
-                    }
-                } else if (sprite.parent === bridgeAboveLayer) {
-                    var back = (entry.origParent && entry.origParent.parent) ? entry.origParent : entry.fallbackParent;
-                    if (back) {
-                        tilemapSpriteAttach(sprite, back);
-                        changed = true;
-                    }
-                }
             });
         }
 
@@ -3779,14 +3849,6 @@ window.AargonYSort = (function () {
 
         for (var f = 0; f < finished.length; f++) {
             var fs = finished[f];
-            var fe = bridgeSpriteFx.get(fs);
-            if (fs && fs.parent === bridgeAboveLayer) {
-                var dest = (fe && fe.origParent && fe.origParent.parent) ? fe.origParent : (fe ? fe.fallbackParent : null);
-                if (dest) {
-                    tilemapSpriteAttach(fs, dest);
-                    changed = true;
-                }
-            }
             if (fs && fs.alpha !== 1) {
                 fs.alpha = 1;
                 changed = true;
@@ -3961,18 +4023,21 @@ window.AargonYSort = (function () {
         },
         debugYSort: function () {
             var ents = [];
-            entityRecords.forEach(function (rec, key) {
-                var ep = rec.container.parent;
-                var parentName = ep === tilemapYSortLayer ? 'ysort' : (ep === entityLayer ? 'entityLayer' : 'other');
+            var comps = [];
+            var parentNameOf = function (ep) {
+                var parentName = ep === tilemapYSortLayer ? 'ysort' : (ep === entityLayer ? 'entityLayer' : (ep === companionLayer ? 'companionLayer' : 'other'));
                 if (tilemapUnderBridgeContainers) {
                     var ui = tilemapUnderBridgeContainers.indexOf(ep);
                     if (ui !== -1) parentName = 'underBridge' + ui;
                 }
+                return parentName;
+            };
+            entityRecords.forEach(function (rec, key) {
                 ents.push({
                     key: key,
                     local: rec.isLocal,
                     visible: rec.container.visible,
-                    parent: parentName,
+                    parent: parentNameOf(rec.container.parent),
                     z: rec.container.zIndex,
                     x: rec.container.x,
                     y: rec.container.y,
@@ -3981,6 +4046,16 @@ window.AargonYSort = (function () {
                     bodyTex: !!rec.body.texture,
                     headVisible: rec.head.visible,
                     headTex: !!rec.head.texture
+                });
+            });
+            companionRecords.forEach(function (rec, key) {
+                comps.push({
+                    key: key,
+                    parent: parentNameOf(rec.sprite.parent),
+                    visible: rec.sprite.visible,
+                    x: rec.sprite.x,
+                    y: rec.sprite.y,
+                    underZones: Array.isArray(rec.underBridgeZones) ? rec.underBridgeZones.slice() : []
                 });
             });
             return {
@@ -3993,6 +4068,7 @@ window.AargonYSort = (function () {
                     var name = c === tilemapYSortLayer ? 'ysort' : c === entityLayer ? 'entities' : c === overheadLayer ? 'overhead' : c === chunkLayer ? 'chunk' : c === companionLayer ? 'companions' : c === labelLayer ? 'labels' : c === shopLayer ? 'shops' : c === groundItemLayer ? 'ground' : c === holeLayer ? 'holes' : c === projectileLayer ? 'projectiles' : c === baseLayer ? 'bases' : c === fxTopLayer ? 'fxTop' : c === damageLayer ? 'damage' : c === editorOverlayLayer ? 'editor' : c === bridgeAboveLayer ? 'bridgeAbove' : 'other';
                     return name + ':' + (c.visible ? 'v' : 'h');
                 }) : null,
+                companions: comps,
                 entities: ents
             };
         },
