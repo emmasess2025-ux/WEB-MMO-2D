@@ -1834,6 +1834,27 @@ function _bridgeIsSolidDisabledAt(x, y) {
     return false;
 }
 
+// While the player is under a bridge, the left/right edges of the bridge
+// rectangle act as temporary walls (top/bottom stay open as entrances/exits).
+function _bridgeUnderSideWallBlocks(x, y) {
+    var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
+    if (!zones || !zones.length) return false;
+    var states = window.__aargonBridgeStates || {};
+    for (var i = 0; i < zones.length; i++) {
+        var z = zones[i];
+        if (!z || z.zoneType !== 'bridge') continue;
+        if (!(y >= z.yMin && y <= z.yMax)) continue;
+        if (!(x < z.xMin || x > z.xMax)) continue;
+        var id = z._id || ('idx_' + i);
+        var st = states[id];
+        if (!st || !st.under) continue;
+        // Only block the crossing if the previous center was still inside
+        // horizontally (so top/bottom exits and teleports are unaffected).
+        if (st.lastX >= z.xMin && st.lastX <= z.xMax) return true;
+    }
+    return false;
+}
+
 function executeTileLogic(logicTile, tileKey) {
     if (logicTile.triggerType === 'teleport') {
         player.isTeleporting = true;
@@ -2467,6 +2488,7 @@ function _real_update(currentTime) {
     };
     const isColliding = checkWall; // alias historico usado por el movimiento
     const playerCollides = (x, y) => {
+        if (_bridgeUnderSideWallBlocks(x, y)) return true;
         const hx = 5, hy = 5, oy = 3;
         return isColliding(x - hx, y - hy + oy) || isColliding(x + hx, y - hy + oy) ||
             isColliding(x - hx, y + hy + oy) || isColliding(x + hx, y + hy + oy);
