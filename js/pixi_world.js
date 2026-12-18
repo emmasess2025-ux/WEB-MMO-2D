@@ -838,6 +838,21 @@ window.AargonYSort = (function () {
         try { return otherPlayers; } catch (e) { return window.otherPlayers || {}; }
     }
 
+    // A remote player under a bridge is hidden unless the local player is
+    // under the same bridge zone as well.
+    function isRemoteHiddenByBridge(p) {
+        if (!p || !Array.isArray(p.underBridges) || !p.underBridges.length) return false;
+        var list = window.__aargonBridgeUnder;
+        if (!list || !list.length) return true;
+        for (var i = 0; i < p.underBridges.length; i++) {
+            var zid = String(p.underBridges[i]);
+            for (var j = 0; j < list.length; j++) {
+                if (list[j] && String(list[j].id) === zid) return false;
+            }
+        }
+        return true;
+    }
+
     function skeletonRef() {
         try { return SKELETON_DATA; } catch (e) { return window.SKELETON_DATA || { states: {}, anchors: {} }; }
     }
@@ -2715,7 +2730,9 @@ window.AargonYSort = (function () {
             if (!p || !p.username || p.worldX === undefined || p.invisibleEnabled) continue;
             var key = 'o:' + id;
             active.add(key);
-            updateLabelRecord(getLabelRecord(key, false), p, false);
+            var lrec = getLabelRecord(key, false);
+            updateLabelRecord(lrec, p, false);
+            if (isRemoteHiddenByBridge(p)) lrec.container.visible = false;
         }
 
         labelRecords.forEach(function (rec, key) {
@@ -2797,6 +2814,7 @@ window.AargonYSort = (function () {
                 companionRecords.set(item.key, rec);
             }
             updateCompanionRecord(rec, item.owner, item.img, item.index, item.isLocal);
+            if (!item.isLocal && isRemoteHiddenByBridge(item.owner)) rec.sprite.visible = false;
         }
 
         companionRecords.forEach(function (rec, key) {
@@ -2839,7 +2857,9 @@ window.AargonYSort = (function () {
             if (!p || p.worldX === undefined || !p.username || p.invisibleEnabled) continue;
             var key = 'o:' + id;
             active.add(key);
-            updateEntityRecord(getEntityRecord(key, false), p, false);
+            var erec = getEntityRecord(key, false);
+            updateEntityRecord(erec, p, false);
+            if (isRemoteHiddenByBridge(p)) erec.container.visible = false;
         }
 
         active.add('local');

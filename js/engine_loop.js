@@ -1804,6 +1804,20 @@ function updateBridgeZones(x, y) {
         if (!seen[k]) delete states[k];
     }
     window.__aargonBridgeUnder = underList;
+
+    // Tell the server which bridges we are under, so other players cannot
+    // see us unless they are under the same bridge.
+    var underIds = [];
+    for (var u = 0; u < underList.length; u++) underIds.push(String(underList[u].id));
+    var netSig = underIds.join(',');
+    if (netSig !== window.__aargonBridgeNetSig) {
+        try {
+            if (window.ws && window.ws.readyState === WebSocket.OPEN) {
+                window.ws.send(MessagePack.encode({ type: 'bridge_under', zones: underIds }));
+                window.__aargonBridgeNetSig = netSig;
+            }
+        } catch (e) { }
+    }
     return underList;
 }
 
@@ -1836,6 +1850,8 @@ function _bridgeIsSolidDisabledAt(x, y) {
 
 // While the player is under a bridge, the left/right edges of the bridge
 // rectangle act as temporary walls (top/bottom stay open as entrances/exits).
+// The wall sits inside the rectangle by half a player sprite (24px) so the
+// player cannot poke out through the sides.
 function _bridgeUnderSideWallBlocks(x, y) {
     var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
     if (!zones || !zones.length) return false;
@@ -1844,13 +1860,17 @@ function _bridgeUnderSideWallBlocks(x, y) {
         var z = zones[i];
         if (!z || z.zoneType !== 'bridge') continue;
         if (!(y >= z.yMin && y <= z.yMax)) continue;
-        if (!(x < z.xMin || x > z.xMax)) continue;
         var id = z._id || ('idx_' + i);
         var st = states[id];
         if (!st || !st.under) continue;
-        // Only block the crossing if the previous center was still inside
-        // horizontally (so top/bottom exits and teleports are unaffected).
-        if (st.lastX >= z.xMin && st.lastX <= z.xMax) return true;
+        var width = z.xMax - z.xMin;
+        var margin = Math.min(24, Math.max(0, width / 2 - 4));
+        var leftLimit = z.xMin + margin;
+        var rightLimit = z.xMax - margin;
+        var lastX = st.lastX;
+        // x <= lastX: moving/inward check; block only movement toward the outside.
+        if (x < leftLimit && x <= lastX) return true;
+        if (x > rightLimit && x >= lastX) return true;
     }
     return false;
 }

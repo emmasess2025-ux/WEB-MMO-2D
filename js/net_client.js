@@ -2311,6 +2311,7 @@ ws.onmessage = (event) => {
             op.isMoving = data.player.isMoving;
             op.isSitting = data.player.isSitting;
             op.isSwimming = data.player.isSwimming;
+            if (data.player.underBridges !== undefined) op.underBridges = data.player.underBridges;
 
             // Identity & Account
             if (data.player.accountId) op.accountId = data.player.accountId;
@@ -2352,6 +2353,10 @@ ws.onmessage = (event) => {
                 op.messageTimer = 0;
             }
             op.isTyping = data.player.isTyping;
+        }
+    } else if (data.type === 'bridge_under') {
+        if (otherPlayers[data.id]) {
+            otherPlayers[data.id].underBridges = Array.isArray(data.zones) ? data.zones.slice() : [];
         }
     } else if (data.type === 'player_count') {
         const mapPlayerCount = document.getElementById('map-player-count');
