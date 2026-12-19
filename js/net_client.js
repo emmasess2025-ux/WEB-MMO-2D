@@ -202,6 +202,7 @@ if (authMessage) {
 }
 
 ws.onopen = () => {
+    window.__aargonLoginSuccess = false;
     if (authMessage) {
         authMessage.style.color = 'white';
         authMessage.innerText = "Server connected! Please log in.";
@@ -1409,6 +1410,10 @@ ws.onmessage = (event) => {
         initReceived = true;
         window.__aargonInitReceived = true;
         hideBootDiag();
+        // If login_success already arrived on this socket, an init flagged as
+        // guest is the stale pre-auth snapshot: don't let it roll back account
+        // position, hotbar or equipment to spawn/defaults.
+        const ignoreGuestState = !!(window.__aargonLoginSuccess && data.isGuest);
         // 🚨 ACTUALIZA EL BOTÓN TAN PRONTO COMO ENTRA EL JUGADOR
         updateSquadChatButton();
         if(authOverlay) authOverlay.style.pointerEvents = 'none';
@@ -1430,16 +1435,18 @@ ws.onmessage = (event) => {
             player.currentPlanet = data.currentPlanet;
         }
         // Inventario/hotbar ya filtrados por el servidor para este planeta
-        if (Array.isArray(data.inventory) && typeof player !== 'undefined' && player) {
-            player.inventory = data.inventory;
-            if (typeof renderInventory === 'function') { try { renderInventory(); } catch (e) {} }
-        }
-        if (Array.isArray(data.hotbar) && typeof player !== 'undefined' && player) {
-            player.hotbar = data.hotbar;
-            if (typeof renderHudHotbar === 'function') { try { renderHudHotbar(); } catch (e) {} }
-        }
-        if (typeof data.equippedWeapon !== 'undefined' && typeof player !== 'undefined' && player) {
-            player.equippedWeapon = data.equippedWeapon;
+        if (!ignoreGuestState) {
+            if (Array.isArray(data.inventory) && typeof player !== 'undefined' && player) {
+                player.inventory = data.inventory;
+                if (typeof renderInventory === 'function') { try { renderInventory(); } catch (e) {} }
+            }
+            if (Array.isArray(data.hotbar) && typeof player !== 'undefined' && player) {
+                player.hotbar = data.hotbar;
+                if (typeof renderHudHotbar === 'function') { try { renderHudHotbar(); } catch (e) {} }
+            }
+            if (typeof data.equippedWeapon !== 'undefined' && typeof player !== 'undefined' && player) {
+                player.equippedWeapon = data.equippedWeapon;
+            }
         }
         // 🌍 UGC: ids de tile scripts del planeta (para el dropdown del editor)
         if (Array.isArray(data.tileScripts)) {
@@ -1587,34 +1594,31 @@ ws.onmessage = (event) => {
         }
 
         myId = data.id;
-        player.worldX = data.players[myId].worldX;
-        player.worldY = data.players[myId].worldY;
-        var initUnderBridges = Array.isArray(data.players[myId].underBridges)
-            ? data.players[myId].underBridges.filter((z) => typeof z === 'string' && z.length > 0 && z.length <= 64).slice(0, 16)
-            : [];
-        player.underBridges = initUnderBridges;
-        window.__aargonBridgeRestoreIds = initUnderBridges.slice();
-        player.username = data.players[myId].username;
-        player.accountId = data.players[myId].accountId;
-        player.coins = data.players[myId].coins || 0; // <--- ¡AÑADE ESTA LÍNEA!
-        player.gems = data.players[myId].gems || 0;
-        player.squadName = data.players[myId].squadName;
-        player.squadLogo = data.players[myId].squadLogo;
-        player.squad = data.players[myId].squad;
-        player.elo = data.players[myId].elo || 1000;
-        // 👇 AÑADE ESTA LÍNEA AQUÍ 👇
-        player.quickSwaps = data.players[myId].quickSwaps || [];
+        if (!ignoreGuestState) {
+            player.worldX = data.players[myId].worldX;
+            player.worldY = data.players[myId].worldY;
+            var initUnderBridges = Array.isArray(data.players[myId].underBridges)
+                ? data.players[myId].underBridges.filter((z) => typeof z === 'string' && z.length > 0 && z.length <= 64).slice(0, 16)
+                : [];
+            player.underBridges = initUnderBridges;
+            window.__aargonBridgeRestoreIds = initUnderBridges.slice();
+            player.username = data.players[myId].username;
+            player.accountId = data.players[myId].accountId;
+            player.coins = data.players[myId].coins || 0;
+            player.gems = data.players[myId].gems || 0;
+            player.squadName = data.players[myId].squadName;
+            player.squadLogo = data.players[myId].squadLogo;
+            player.squad = data.players[myId].squad;
+            player.elo = data.players[myId].elo || 1000;
+            player.quickSwaps = data.players[myId].quickSwaps || [];
+            player.hp = data.players[myId].hp !== undefined ? data.players[myId].hp : 100;
+            player.isDead = data.players[myId].isDead || false;
+            player.kills = data.players[myId].kills || 0;
+            player.losses = data.players[myId].losses || 0;
+        }
 
         // 🛑 EL FIX: Asegurarnos de que el cliente guarda toda la info de la zona, incluyendo su Tipo
         safeZones = data.safeZones || [];
-
-        // 👇 NUEVO: SINCRONIZAR SALUD AL APARECER 👇
-        player.hp = data.players[myId].hp !== undefined ? data.players[myId].hp : 100;
-        player.isDead = data.players[myId].isDead || false;
-
-        // 🛑 EL FIX: LEER KILLS Y LOSSES AL RECARGAR LA PÁGINA 🛑
-        player.kills = data.players[myId].kills || 0;
-        player.losses = data.players[myId].losses || 0;
         if (data.turfBases && typeof data.turfBases === 'object') {
             turfBases = Object.assign({}, data.turfBases);
             window.turfBases = turfBases;
@@ -1651,7 +1655,7 @@ ws.onmessage = (event) => {
         if (data.blocked) player.blocked = data.blocked;
         if (data.companions) player.companions = data.companions;
         // 💾 Guest: marcar y restaurar el progreso local
-        if (data.isGuest !== undefined) player.isGuest = !!data.isGuest;
+        if (!ignoreGuestState && data.isGuest !== undefined) player.isGuest = !!data.isGuest;
         if (player.isGuest) {
             const snap = (typeof window.loadGuestSnapshot === 'function') ? window.loadGuestSnapshot() : null;
             if (snap) {
@@ -2378,6 +2382,7 @@ ws.onmessage = (event) => {
             window.renderGodOnlinePlayers();
         }
     } else if (data.type === 'login_success') {
+        window.__aargonLoginSuccess = true;
         // SLEDGEHAMMER HIDE THE LOGIN SCREEN
         authOverlay.style.display = 'none';
         if(authOverlay) authOverlay.style.opacity = '0';
