@@ -354,6 +354,7 @@ ws.onmessage = (event) => {
     }
     // --- NUEVO: SISTEMA UNIFICADO DE REPOSICIÓN (KNOCKBACK Y ANTI-HACK) ---
     if (data.type === 'force_position') {
+        window.__aargonBridgeRestoreIds = [];
         if (data.reason === 'knockback') {
             player.kbX = (data.x - player.worldX) / 3;
             player.kbY = (data.y - player.worldY) / 3;
@@ -1588,6 +1589,11 @@ ws.onmessage = (event) => {
         myId = data.id;
         player.worldX = data.players[myId].worldX;
         player.worldY = data.players[myId].worldY;
+        var initUnderBridges = Array.isArray(data.players[myId].underBridges)
+            ? data.players[myId].underBridges.filter((z) => typeof z === 'string' && z.length > 0 && z.length <= 64).slice(0, 16)
+            : [];
+        player.underBridges = initUnderBridges;
+        window.__aargonBridgeRestoreIds = initUnderBridges.slice();
         player.username = data.players[myId].username;
         player.accountId = data.players[myId].accountId;
         player.coins = data.players[myId].coins || 0; // <--- ¡AÑADE ESTA LÍNEA!
@@ -2511,6 +2517,11 @@ ws.onmessage = (event) => {
         player.username = data.player.username;
         player.worldX = data.player.worldX;
         player.worldY = data.player.worldY;
+        var loginUnderBridges = Array.isArray(data.player.underBridges)
+            ? data.player.underBridges.filter((z) => typeof z === 'string' && z.length > 0 && z.length <= 64).slice(0, 16)
+            : [];
+        player.underBridges = loginUnderBridges;
+        window.__aargonBridgeRestoreIds = loginUnderBridges.slice();
         player.coins = data.player.coins || 0;
         player.gems = data.player.gems || 0;
         player.kills = data.player.kills || 0;

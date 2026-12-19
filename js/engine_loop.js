@@ -1757,6 +1757,7 @@ function _bridgeCrossedSide(zone, prevX, prevY) {
 function updateBridgeZones(x, y) {
     var zones = (typeof safeZones !== 'undefined' && safeZones) ? safeZones : [];
     var states = window.__aargonBridgeStates || (window.__aargonBridgeStates = {});
+    var restoreIds = (Array.isArray(window.__aargonBridgeRestoreIds) && window.__aargonBridgeRestoreIds.length) ? window.__aargonBridgeRestoreIds : null;
     var underList = [];
     var seen = {};
     for (var i = 0; i < zones.length; i++) {
@@ -1788,6 +1789,12 @@ function updateBridgeZones(x, y) {
         st.lastX = x;
         st.lastY = y;
         if (!inside) st.under = false;
+        // Reconnect/login while saved under this bridge: restore the under
+        // state even though the first position sync is treated as a jump.
+        if (restoreIds && inside && restoreIds.indexOf(String(id)) !== -1) {
+            st.inside = true;
+            st.under = true;
+        }
 
         if (st.under) {
             var op = (z.bridgeOpacity !== undefined && z.bridgeOpacity !== null) ? Number(z.bridgeOpacity) : 0.4;
@@ -1803,6 +1810,7 @@ function updateBridgeZones(x, y) {
     for (var k in states) {
         if (!seen[k]) delete states[k];
     }
+    if (restoreIds && zones.length) window.__aargonBridgeRestoreIds = [];
     window.__aargonBridgeUnder = underList;
 
     // Tell the server which bridges we are under, so other players cannot
