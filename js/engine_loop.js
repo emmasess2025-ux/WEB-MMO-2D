@@ -524,8 +524,29 @@ function drawModularCharacter(ctx, p, drawX, drawY, zoom) {
 } // <--- Fin de la función drawModularCharacter
 
 // 🎬 Inicia la cinemática de guía (zoom al jugador + Boba mirándolo)
+// Boba companion guide can be put on hold with window.AARGON_GUIDE_ENABLED = false
+// (set in game_core.js). Every guide entry point is gated by this helper.
+function isBobaGuideEnabled() {
+    return window.AARGON_GUIDE_ENABLED === true;
+}
+function hideBobaGuideUi() {
+    ['guide-dialog', 'boba-tip', 'guide-spotlight', 'guide-pointer'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+    const nb = document.getElementById('boba-tip-next');
+    if (nb) { nb.style.display = 'none'; nb.onclick = null; }
+}
+window._hideGuideUi = hideBobaGuideUi;
+
 window.guide = window.guide || { phase: 'idle', t0: 0, baseZoom: 2, targetZoom: 4 };
 window.startGuideCinematic = function () {
+    if (!isBobaGuideEnabled()) {
+        if (window.guide) window.guide.phase = 'idle';
+        window.cinematicLock = false;
+        hideBobaGuideUi();
+        return;
+    }
     window.guide.phase = 'zoom';
     window.guide.t0 = performance.now();
     window.guide.baseZoom = (typeof zoomLevel !== 'undefined') ? zoomLevel : 2;
@@ -644,6 +665,7 @@ function guidePointerTo(sel) {
     _positionBobaTip(r);
 }
 function guideTip(text, sel, icon, next) {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     const el = document.getElementById('boba-tip');
     const tx = document.getElementById('boba-tip-text');
     if (tx) tx.textContent = text;
@@ -759,6 +781,7 @@ window.testGuideArrival = function () {
 
 window._equipTut = { active: false, step: 0, done: false };
 window.startEquipTutorial = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window._equipTut = { active: true, step: 0, done: false };
     const tray = document.getElementById('app-tray');
     const trayOpen = !!(tray && tray.classList.contains('open'));
@@ -864,6 +887,7 @@ function _guideTrashTip(count) {
     guideTipLeftCenter();
 }
 window.startTrashHunt = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window.guide = window.guide || {};
     window.guide.trashActive = true;
     window.guide.trashReturning = false;
@@ -924,6 +948,7 @@ window._trashTick = function () {
 // 🏪 FASE: VENDER en el yonke -> ir a la tienda de armas -> comprar melee
 // =========================================================
 window.startSellTutorial = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window.guide = window.guide || {};
     // Paso 0: presentar la ventana de venta del yonke (con botón Next)
     window.guide.sellTut = { active: true, step: 0 };
@@ -1016,6 +1041,7 @@ window._onSellSuccess = function () {
 };
 // Diálogo retro tras vender: "tienes dinero, sígueme a la tienda"
 window.startGunshopIntro = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window.guide = window.guide || {};
     if (window.guide.gunshopPhase) return;
     window.guide.gunshopPhase = 'intro';
@@ -1025,6 +1051,7 @@ window.startGunshopIntro = function () {
     if (typeof window.playGuideLine === 'function') window.playGuideLine('gunshop_intro');
 };
 window.startGunshopDoor = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window.guide = window.guide || {};
     window.guide.hold = null; // ahora sí puede caminar
     window.guide.gunshopPhase = 'walkDoor';
@@ -1123,6 +1150,7 @@ function _applyBaseLoopFocus() {
     if (typeof window.guideFocusTo === 'function') window.guideFocusTo(c[0], c[1], 3);
 }
 window.startFinalTour = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     window.guide = window.guide || {};
     window.guide.final = { active: true, idx: 0, loopActive: false, loopIdx: 0, loopNextAt: 0 };
     if (typeof window.guideFocusClear === 'function') window.guideFocusClear();
@@ -1265,6 +1293,7 @@ function _guideNormalZoomValue() {
     return (typeof zoomLevel !== 'undefined') ? zoomLevel : 2;
 }
 window.guideFocusTo = function (tileX, tileY, zoom) {
+    if (!isBobaGuideEnabled()) return;
     const tx = tileX * 16 + 8, ty = tileY * 16 + 8;
     const prev = window.camFocus;
     const same = !!(prev && prev.active && prev.x === tx && prev.y === ty);
@@ -1282,10 +1311,12 @@ window.guideFocusTo = function (tileX, tileY, zoom) {
 };
 // Foco por coordenadas de MUNDO (píxeles), para interiores/zonas lejanas
 window.guideFocusWorld = function (worldX, worldY, zoom) {
+    if (!isBobaGuideEnabled()) return;
     window.camFocus = { active: true, x: worldX, y: worldY, zoom: zoom || 3, baseZoom: _guideNormalZoomValue() };
     window.camReturn = false;
 };
 window.guideFocusClear = function () {
+    if (!isBobaGuideEnabled()) return;
     window.camReturnZoom = _guideNormalZoomValue();
     if (window.camFocus) window.camFocus.active = false;
     window.camReturn = true; // regresa suave al jugador (y al zoom original)
@@ -1305,6 +1336,10 @@ window.setGuideTarget = function (x, y) {
 
 // Arranca el caminar del guía hacia el objetivo
 window.startGuideWalk = function (target, onArrive, holdAtEnd) {
+    if (!isBobaGuideEnabled()) {
+        if (window.guide) { window.guide.walk = null; window.guide.hold = null; }
+        return;
+    }
     const tile = window.GUIDE_WALK_TILE || { x: -128, y: 93 };
     const tgt = target || _guideTileToWorld(tile);
     const st = (typeof player !== 'undefined' && player && player._compStates && player._compStates[0]) ? player._compStates[0] : null;
@@ -1330,6 +1365,7 @@ window.startGuideWalk = function (target, onArrive, holdAtEnd) {
 
 // Diálogo transitorio "¡oye, date prisa!"
 window.showGuideHurry = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     const box = document.getElementById('guide-dialog');
     if (!box) return;
     box.style.display = 'block';
@@ -1342,6 +1378,11 @@ window.showGuideHurry = function () {
 
 window._guideCurrent = null;
 window.playGuideLine = function (id) {
+    if (!isBobaGuideEnabled()) {
+        window._guideCurrent = null;
+        hideBobaGuideUi();
+        return;
+    }
     const line = (window.GUIDE_LINES || {})[id];
     if (!line) { window._guideEndDialogue(); return; }
     window._guideCurrent = id;
@@ -1380,12 +1421,14 @@ window._guideEndDialogue = function () {
     if (line.startTrash) setTimeout(function () { if (typeof window.startTrashHunt === 'function') window.startTrashHunt(); }, 300);
 };
 window.showGuideDialogue = function () {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     const box = document.getElementById('guide-dialog');
     if (!box) return;
     box.style.display = 'block';
     window.playGuideLine('intro');
 };
 window.guideAnswer = function (val) {
+    if (!isBobaGuideEnabled()) { hideBobaGuideUi(); return; }
     const line = (window.GUIDE_LINES || {})[window._guideCurrent] || {};
     const nextId = line.next || null;
     const wrap = document.getElementById('guide-options');
@@ -2256,6 +2299,26 @@ function _real_update(currentTime) {
     }
 
     // 🎬 CINEMÁTICA DE GUÍA (Boba): zoom in -> mirada -> zoom out
+    if (!isBobaGuideEnabled() && window.guide && (
+        window.guide.phase !== 'idle' || window.guide.walk || window.guide.hold ||
+        window.guide.final || window.guide.trashActive || window.guide.sellTut ||
+        window.guide.gunshopPhase || window.guide.waitingForItem || window.guide.pendingEquipTutorial ||
+        window.guide.itemGlow || window.cinematicLock
+    )) {
+        window.guide.phase = 'idle';
+        window.guide.walk = null;
+        window.guide.hold = null;
+        window.guide.final = null;
+        window.guide.trashActive = false;
+        window.guide.trashReturning = false;
+        window.guide.sellTut = null;
+        window.guide.gunshopPhase = null;
+        window.guide.waitingForItem = null;
+        window.guide.pendingEquipTutorial = false;
+        window.guide.itemGlow = null;
+        window.cinematicLock = false;
+        hideBobaGuideUi();
+    }
     if (window.guide && window.guide.phase !== 'idle') {
         const g = window.guide;
         const gp = performance.now();

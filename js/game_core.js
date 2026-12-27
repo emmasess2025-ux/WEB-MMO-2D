@@ -1,3 +1,11 @@
+// Boba companion guide is ON HOLD until it is ready: new and existing players
+// skip the guide completely (no language prompt, cinematic, Boba tips, tutorial
+// steps or spotlight/pointer). Set this to true to bring the guide back.
+window.AARGON_GUIDE_ENABLED = false;
+if (window.AARGON_GUIDE_ENABLED !== true) {
+    document.documentElement.classList.add('guide-disabled');
+}
+
 // --- SEPARAMOS EL ANCHO Y EL ALTO ---
 const FRAME_SIZE = 48; // Regresamos a 48 porque es el tamaño real de cada celda de tu sprite
 // --- SEPARAMOS EL ANCHO Y EL ALTO ---
@@ -399,6 +407,8 @@ function animateLoadingBar() {
                 }
             };
             const startGuideIfNeeded = () => {
+                // Guide on hold: never auto-start the Boba guide.
+                if (window.AARGON_GUIDE_ENABLED !== true) return;
                 // 🎬 1s después de entrar, arranca la cinemática de guía (solo si no la completó)
                 if (!isGuideDoneNow()) {
                     setTimeout(() => {
@@ -444,8 +454,9 @@ function animateLoadingBar() {
                 try { window.AargonLoadingIntro.setReady(true); } catch (e) { }
             }
             playBtn.onclick = () => {
-                // Si el guide ya terminó -> entra directo. Si no -> pide idioma y luego arranca el guide.
-                if (isGuideDoneNow() || !langChoice) { enterGame(); return; }
+                // Guide on hold -> always enter directly (no guide language prompt).
+                // Otherwise: guide done -> direct; else ask language then start the guide.
+                if (window.AARGON_GUIDE_ENABLED !== true || isGuideDoneNow() || !langChoice) { enterGame(); return; }
                 playBtn.style.display = 'none';
                 langChoice.style.display = 'flex';
             };

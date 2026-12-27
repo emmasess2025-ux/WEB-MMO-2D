@@ -12479,3 +12479,11 @@
                 padding: 12px 36px 11px;
             }
         }
+
+/* Boba companion guide on hold (window.AARGON_GUIDE_ENABLED = false) */
+html.guide-disabled #guide-dialog,
+html.guide-disabled #boba-tip,
+html.guide-disabled #guide-spotlight,
+html.guide-disabled #guide-pointer {
+    display: none !important;
+}
