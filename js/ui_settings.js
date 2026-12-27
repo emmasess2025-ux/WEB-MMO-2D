@@ -448,3 +448,44 @@ window.addEventListener('DOMContentLoaded', () => {
         else if (nightParam === '0') gameSettings.timeMode = 'day';
     } catch (e) { }
 });
+
+// Settings tab: vertical category rail (same navigation pattern as Appearance).
+window.addEventListener('DOMContentLoaded', () => {
+    const catBtns = Array.from(document.querySelectorAll('.settings-cat-btn'));
+    const panels = Array.from(document.querySelectorAll('.settings-panel'));
+    const listEl = document.getElementById('settings-cat-list');
+    const upEl = document.getElementById('settings-cat-up');
+    const downEl = document.getElementById('settings-cat-down');
+
+    function activateSettingsCategory(cat) {
+        if (!cat) return;
+        if (cat === 'mobile' && document.body.classList.contains('device-desktop')) cat = 'language';
+        catBtns.forEach(btn => btn.classList.toggle('active', btn.getAttribute('data-cat') === cat));
+        panels.forEach(panel => panel.classList.toggle('active', panel.getAttribute('data-panel') === cat));
+        const activePanel = panels.find(p => p.getAttribute('data-panel') === cat);
+        if (activePanel) activePanel.scrollTop = 0;
+    }
+
+    catBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            activateSettingsCategory(btn.getAttribute('data-cat'));
+        });
+    });
+
+    if (upEl && listEl) {
+        upEl.addEventListener('click', () => listEl.scrollBy({ top: -156, behavior: 'smooth' }));
+    }
+    if (downEl && listEl) {
+        downEl.addEventListener('click', () => listEl.scrollBy({ top: 156, behavior: 'smooth' }));
+    }
+    window.activateSettingsCategory = activateSettingsCategory;
+
+    function ensureVisibleActiveCategory() {
+        const active = document.querySelector('.settings-cat-btn.active');
+        if (!active || getComputedStyle(active).display === 'none') {
+            activateSettingsCategory('language');
+        }
+    }
+    ensureVisibleActiveCategory();
+    window.addEventListener('resize', ensureVisibleActiveCategory);
+});

@@ -71,6 +71,8 @@ window.AargonYSort = (function () {
     var projectileLayer = null;
     var fxGraphics = null;
     var fxTopLayer = null;
+    var fxRuntimeLayer = null;
+    var lastFxTick = 0;
     var localMuzzleGraphics = null;
     var sparkGraphics = null;
     var dustGraphics = null;
@@ -532,7 +534,10 @@ window.AargonYSort = (function () {
             tilemapEditorSig = '';
             window.AargonTilemapReset = false;
         }
-        if (window.mapStreamExpected && !window.mapStreamDone) return;
+        // Render the tiles we already have while the rest of the world streams in.
+        // The old hard gate (wait for mapStreamDone) left the whole floor black
+        // for the entire stream, which made a live loading backdrop impossible.
+        var streamingWorld = !!(window.mapStreamExpected && !window.mapStreamDone);
         var map = worldMapRef();
         if (!map) return;
         processTilemapQueue();
@@ -608,7 +613,13 @@ window.AargonYSort = (function () {
             if (Math.abs(startCol - tilemapBounds.startCol) > 6 ||
                 Math.abs(startRow - tilemapBounds.startRow) > 6) jumped = true;
         }
-        if (!tilemapBounds || jumped || mapRev !== tilemapMapRev || editorSig !== tilemapEditorSig) {
+        // While the world streams in, mapRev changes on every incoming batch:
+        // do not rebuild the whole visible floor each time (that would thrash
+        // the main thread). Only real edits/jumps/planet resets force a full
+        // rebuild; new streamed cells are filled in incrementally below.
+        var forceFull = !tilemapBounds || jumped || editorSig !== tilemapEditorSig ||
+            (!streamingWorld && mapRev !== tilemapMapRev);
+        if (forceFull) {
             // Full build on first load, planet change, map edits, zoom/editor
             // changes, and teleports/large jumps. The teleport fade covers it.
             // Never during normal walking (bounds move by one tile).
@@ -677,6 +688,26 @@ window.AargonYSort = (function () {
                 }
             }
         }
+        // While the world is still streaming in, queue visible cells that have
+        // data now (processTilemapQueue places them within its per-frame budget).
+        if (streamingWorld) {
+            var fillStartCol = Math.floor(viewStartCol) - 1;
+            var fillEndCol = Math.ceil(viewEndCol) + 1;
+            var fillStartRow = Math.floor(viewStartRow) - 1;
+            var fillEndRow = Math.ceil(viewEndRow) + 1;
+            for (var fl = 0; fl <= maxLayer; fl++) {
+                if (tilemapIsHidden(hidden, fl)) continue;
+                var fLayer = tilemapLayers[fl];
+                if (!fLayer) continue;
+                for (var fy = fillStartRow; fy <= fillEndRow; fy++) {
+                    for (var fx = fillStartCol; fx <= fillEndCol; fx++) {
+                        if (fLayer.used.has(fx + ',' + fy)) continue;
+                        queueTilemapCell(fl, fx, fy, map);
+                    }
+                }
+            }
+        }
+        tilemapMapRev = mapRev;
         tilemapBounds = { startCol: startCol, endCol: endCol, startRow: startRow, endRow: endRow };
         tilemapRemoveBounds = { startCol: removeStartCol, endCol: removeEndCol, startRow: removeStartRow, endRow: removeEndRow };
         tilemapPruneRows();
@@ -846,6 +877,16 @@ window.AargonYSort = (function () {
 
     function otherPlayersRef() {
         try { return otherPlayers; } catch (e) { return window.otherPlayers || {}; }
+    }
+
+    // True while the cinematic loading intro is touring the world. The intro
+    // wants pure map views: no player, companion or nameplate sprites.
+    function loadingIntroShowing() {
+        try {
+            return !!(window.AargonLoadingIntro &&
+                typeof window.AargonLoadingIntro.isCameraActive === 'function' &&
+                window.AargonLoadingIntro.isCameraActive());
+        } catch (e) { return false; }
     }
 
     // A remote player under a bridge is hidden unless the local player is
@@ -2226,12 +2267,31 @@ window.AargonYSort = (function () {
             any = true;
         }
         var list = projectilesRef() || [];
+        var shootFxCache = {};
+        var localForShoot = localPlayerRef();
+        var fallbackWeapon = (localForShoot && localForShoot.equippedWeapon) ? localForShoot.equippedWeapon : 'ar_pistol';
 
         for (var i = 0; i < list.length; i++) {
             var p = list[i];
             if (!p || !p.active) continue;
-            any = true;
 
+            // Projectile visuals follow the weapon's FX Studio shoot clip:
+            // if the shoot clip resolves no effect events, the tracer is hidden too.
+            var pWeapon = p.weapon || fallbackWeapon;
+            if (shootFxCache[pWeapon] === undefined) {
+                shootFxCache[pWeapon] = true;
+                try {
+                    if (window.AargonFxRuntime && window.AargonFxRuntime.getData) {
+                        var fxData = window.AargonFxRuntime.getData();
+                        if (fxData && fxData.profiles && fxData.profiles[pWeapon]) {
+                            shootFxCache[pWeapon] = window.AargonFxRuntime.resolveAction(pWeapon, 'shoot', { fallbackWeaponId: 'ar_pistol' }).length > 0;
+                        }
+                    }
+                } catch (e) { shootFxCache[pWeapon] = true; }
+            }
+            if (!shootFxCache[pWeapon]) continue;
+
+            any = true;
             var color = pixiColor(p.color, 0xf1c40f);
             var vMag = Math.hypot(p.vx || 0, p.vy || 0);
             var x = Number(p.x) || 0;
@@ -2253,23 +2313,9 @@ window.AargonYSort = (function () {
             }
         }
 
-        // Local muzzle flash (same 50 ms window as Canvas2D).
-        var local = localPlayerRef();
-        if (local && local.equippedWeapon && local.equippedWeapon !== 'none' && (Date.now() - (typeof lastShotTime !== 'undefined' ? lastShotTime : 0)) < 50) {
-            var weapons = window.WEAPONS || window.weaponsDB || {};
-            var stats = weapons[local.equippedWeapon];
-            if (stats && stats.type === 'ranged') {
-                any = true;
-                var dir = Math.max(0, Math.min(3, local.frameY || 0));
-                var d = stats.dirStats ? (stats.dirStats[dir] || stats.dirStats[0] || {}) : {};
-                var mx = (Number(local.worldX) || 0) + (d.hitX || 0);
-                var my = (Number(local.worldY) || 0) + (d.hitY || 0);
-                var col = pixiColor(stats.color, 0xffcc00);
-                localMuzzleGraphics.circle(mx, my, 12).fill({ color: col, alpha: 0.2 });
-                localMuzzleGraphics.circle(mx, my, 8).fill({ color: col, alpha: 1 });
-                localMuzzleGraphics.circle(mx, my, 3).fill({ color: 0xffffff, alpha: 0.95 });
-            }
-        }
+        // No hardcoded muzzle flash: muzzle FX is owned by the FX Studio
+        // shoot clip (AargonFxRuntime.playInWorld) so removing its markers
+        // actually stops the effect in-game.
 
         // Hit sparks
         sparkGraphics.clear();
@@ -2836,10 +2882,16 @@ window.AargonYSort = (function () {
     function syncLabels() {
         if (!labelLayer) return;
         labelsReady = true;
+        labelLayer.visible = true;
+        if (damageLayer) damageLayer.visible = true;
+
+        // Loading intro: remote players keep their nameplates/health bars (so
+        // the world looks alive), but the local player's label is hidden.
+        var hideLocalLabel = loadingIntroShowing();
 
         var active = new Set();
         var local = localPlayerRef();
-        if (local && local.username) {
+        if (local && local.username && !hideLocalLabel) {
             active.add('local');
             updateLabelRecord(getLabelRecord('local', true), local, true);
         }
@@ -2883,7 +2935,9 @@ window.AargonYSort = (function () {
 
         var owners = [];
         var local = localPlayerRef();
-        if (local) owners.push({ key: 'local', owner: local, isLocal: true });
+        // Loading intro: hide only the local player's companions; companions
+        // of other players stay in the world.
+        if (local && !loadingIntroShowing()) owners.push({ key: 'local', owner: local, isLocal: true });
         var others = otherPlayersRef() || {};
         for (var id in others) {
             var op = others[id];
@@ -2999,6 +3053,11 @@ window.AargonYSort = (function () {
         if (localTarget && localRec.container.parent !== localTarget) {
             if (localRec.container.parent) localRec.container.parent.removeChild(localRec.container);
             localTarget.addChild(localRec.container);
+        }
+        // Loading intro: the camera tours the map without drawing the local
+        // player; remote players remain visible so the world feels alive.
+        if (loadingIntroShowing()) {
+            localRec.container.visible = false;
         }
 
         entityRecords.forEach(function (rec, key) {
@@ -3909,6 +3968,13 @@ window.AargonYSort = (function () {
                 dirty = true;
             }
 
+            if (fxRuntimeLayer && window.AargonFxRuntime) {
+                var fxNow = performance.now();
+                var fxDt = lastFxTick ? Math.max(0, Math.min(64, fxNow - lastFxTick)) : 16.7;
+                lastFxTick = fxNow;
+                if (window.AargonFxRuntime.update(fxRuntimeLayer, fxDt) > 0) dirty = true;
+            }
+
             if (!dirty) return true;
 
             worldLayer.scale.set(zoom);
@@ -3962,6 +4028,60 @@ window.AargonYSort = (function () {
         get basesReady() { return basesReady; },
         get companionsReady() { return companionsReady; },
         get fxReady() { return fxReady; },
+        get fxRuntimeParticles() {
+            return (window.AargonFxRuntime && fxRuntimeLayer) ? window.AargonFxRuntime.count(fxRuntimeLayer) : 0;
+        },
+        spawnFx: function (effect, x, y, opts) {
+            if (!fxRuntimeLayer || !window.AargonFxRuntime || !effect) return 0;
+            return window.AargonFxRuntime.spawn(fxRuntimeLayer, effect, x, y, opts || {});
+        },
+        playWeaponFx: function (weaponId, action, x, y, opts) {
+            if (!fxRuntimeLayer || !window.AargonFxRuntime) return false;
+            var rt = window.AargonFxRuntime;
+            var options = opts || {};
+            var timelineFn = rt.resolveActionTimeline || rt.resolveTimeline;
+            var events = typeof timelineFn === 'function'
+                ? timelineFn.call(rt, weaponId, action, options)
+                : rt.resolveAction(weaponId, action, options);
+            if (!events.length) return false;
+            for (var i = 0; i < events.length; i++) {
+                (function (ev) {
+                    var run = function () {
+                        if (!window.AargonFxRuntime) return;
+                        if (ev.kind === 'sound') {
+                            window.AargonFxRuntime.playSoundEvent(weaponId, ev, options);
+                            return;
+                        }
+                        if (!fxRuntimeLayer || !ev.effect) return;
+                        var sx = Number(x) || 0;
+                        var sy = Number(y) || 0;
+                        // Player-attached FX: resolve the effect's anchor
+                        // (per-weapon FX override -> built-in weapon point -> default).
+                        if (options.useAnchors !== false && typeof rt.resolveAnchor === 'function') {
+                            var anchorName = ev.effect.anchor || 'weaponTip';
+                            var anchor = rt.resolveAnchor(weaponId, anchorName, {
+                                dir: options.dir,
+                                angle: options.angle,
+                                fallbackWeaponId: options.fallbackWeaponId
+                            });
+                            if (anchor) {
+                                sx += Number(anchor.x) || 0;
+                                sy += Number(anchor.y) || 0;
+                            }
+                        }
+                        var spawnOpts = Object.assign({}, options, { weaponId: weaponId });
+                        if (ev.track === 'trail' && typeof window.AargonFxRuntime.spawnTrail === 'function') {
+                            window.AargonFxRuntime.spawnTrail(fxRuntimeLayer, ev.effect, sx, sy, spawnOpts);
+                        } else {
+                            window.AargonFxRuntime.spawn(fxRuntimeLayer, ev.effect, sx, sy, spawnOpts);
+                        }
+                    };
+                    if (ev.delayMs > 0) setTimeout(run, ev.delayMs);
+                    else run();
+                })(events[i]);
+            }
+            return true;
+        },
         get weatherReady() { return weatherReady; },
         get labelsReady() { return labelsReady; },
         get shopsReady() { return shopsReady; },
@@ -4198,6 +4318,8 @@ window.AargonYSort = (function () {
             sparkGraphics = new PIXI.Graphics();
             dustGraphics = new PIXI.Graphics();
             fxTopLayer.addChild(localMuzzleGraphics, sparkGraphics, dustGraphics);
+            fxRuntimeLayer = new PIXI.Container();
+            fxTopLayer.addChild(fxRuntimeLayer);
             labelLayer = new PIXI.Container();
             labelLayer.sortableChildren = true;
             damageLayer = new PIXI.Container();

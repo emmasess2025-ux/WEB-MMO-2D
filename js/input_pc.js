@@ -7,6 +7,19 @@ window.keys = window.keys || { w: false, a: false, s: false, d: false };
 window.mouseX = window.mouseX || window.innerWidth / 2;
 window.mouseY = window.mouseY || window.innerHeight / 2;
 window.isMouseDown = window.isMouseDown || false;
+window.isAiming = !!window.isAiming;
+
+// Device input class: lets touch-only settings hide on desktop / keyboard PCs.
+(function () {
+    function applyInputDeviceClass() {
+        if (!document.body) return;
+        var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        document.body.classList.toggle('device-touch', !!isTouch);
+        document.body.classList.toggle('device-desktop', !isTouch);
+    }
+    applyInputDeviceClass();
+    window.addEventListener('DOMContentLoaded', applyInputDeviceClass);
+})();
 
 // Hide joysticks on PC, hide profile blocker on touch/mobile
 window.addEventListener('DOMContentLoaded', () => {
@@ -82,6 +95,11 @@ window.addEventListener('mousedown', (e) => {
     if (isTouch) return;
 
     if (e.target.tagName && e.target.tagName.toLowerCase() === 'canvas') {
+        if (e.button === 2) {
+            window.isAiming = true;
+            return;
+        }
+        if (e.button !== 0) return;
         window.isMouseDown = true;
         // 🧱 UGC: click en tile con script (solo si requiere clic y está cerca; suprime el disparo)
         try {
@@ -130,7 +148,20 @@ window.addEventListener('mousedown', (e) => {
     }
 });
 
-window.addEventListener('mouseup', () => {
+window.addEventListener('mouseup', (e) => {
+    if (e && e.button === 2) {
+        window.isAiming = false;
+        return;
+    }
     window.isMouseDown = false;
     window.__tileClickSuppress = false;
+});
+
+window.addEventListener('contextmenu', (e) => {
+    if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'canvas') e.preventDefault();
+});
+
+window.addEventListener('blur', () => {
+    window.isAiming = false;
+    window.isMouseDown = false;
 });

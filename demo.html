@@ -54,63 +54,72 @@
     <script src="js/vendor/msgpack.min.js?v=1"></script>
     <link rel="preload" href="fonts/science-gothic-latin-var.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="css/fonts.css?v=2">
-    <link rel="stylesheet" href="css/demo_styles.css?v=253">
+    <link rel="stylesheet" href="css/demo_styles.css?v=275">
 </head>
 
-<body>
-    <style>
-        @keyframes pulseLogo {
-            0% {
-                transform: scale(1);
-                filter: drop-shadow(0 0 15px rgba(209, 56, 59, 0.4)) drop-shadow(0 0 20px rgba(36, 95, 70, 0.2));
-            }
+<body class="loading-active">
+    <div id="loading-screen" role="dialog" aria-label="Aargon loading">
+        <div id="loading-vignette" aria-hidden="true"></div>
+        <div id="loading-intro-fade" aria-hidden="true"></div>
 
-            50% {
-                transform: scale(1.08);
-                filter: drop-shadow(0 0 40px rgba(209, 56, 59, 0.8)) drop-shadow(0 0 60px rgba(199, 115, 74, 0.6));
-            }
+        <div id="loading-content">
+            <img id="loading-logo" src="lp/aargon.png" alt="Aargon" draggable="false">
 
-            100% {
-                transform: scale(1);
-                filter: drop-shadow(0 0 15px rgba(209, 56, 59, 0.4)) drop-shadow(0 0 20px rgba(36, 95, 70, 0.2));
-            }
-        }
-    </style>
-    <div id="loading-screen"
-        style="position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: radial-gradient(circle at center, rgba(20, 10, 15, 0.9) 0%, rgba(0, 0, 0, 0.98) 100%); z-index: 5000; display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; font-family: sans-serif; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: opacity 0.8s ease; pointer-events: auto;">
-
-        <div id="loading-content" style="display: flex; flex-direction: column; align-items: center;">
-
-            <img src="lp/aargon.png" alt="Argon MMO Logo"
-                style="width: 500px; max-width: 90vw; margin-bottom: 50px; animation: pulseLogo 3.5s infinite ease-in-out; image-rendering: pixelated;">
-
-        <h3 id="loading-text" data-i18n="loading.initial"
-            style="color: #d1383b; margin-bottom: 25px; text-transform: uppercase; letter-spacing: 4px; font-size: 15px; text-shadow: 0 2px 15px rgba(209, 56, 59, 0.7); font-weight: 800;">
-            INICIALIZANDO MOTOR...</h3>
-
-            <div
-                style="width: 400px; height: 8px; background: rgba(0,0,0,0.8); border: 1px solid rgba(209, 56, 59, 0.5); border-radius: 8px; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.9);">
-                <div id="loading-bar-fill"
-                    style="width: 0%; height: 100%; background: linear-gradient(90deg, #d1383b, #c7734a, #245f46); transition: width 0.1s linear; box-shadow: 0 0 25px rgba(199, 115, 74, 0.8);">
+            <div id="loading-brand">
+                <div id="loading-text" data-i18n="loading.initial">INICIALIZANDO MOTOR...</div>
+                <div id="loading-indicator">
+                    <div id="loading-icons" role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <img class="loading-icon loading-icon-red" src="items/icons/aargon.png" alt="" draggable="false">
+                        <img class="loading-icon loading-icon-green" src="items/icons/aargon-green.png" alt="" draggable="false">
+                        <img class="loading-icon loading-icon-rubi" src="items/icons/aargon-rubi.png" alt="" draggable="false">
+                    </div>
+                    <span id="loading-progress-pct">0%</span>
                 </div>
+            </div>
+
+            <div id="loading-shortcuts">
+                <div id="loading-shortcut-list" role="menu" aria-label="Quick access">
+                    <button id="loading-shortcut-auth" class="loading-shortcut-item" type="button" role="menuitem">
+                        <img src="items/icons/door.png" alt="" draggable="false">
+                        <span id="loading-shortcut-auth-label">Log In</span>
+                    </button>
+                    <button id="loading-shortcut-news" class="loading-shortcut-item" type="button" role="menuitem">
+                        <img src="items/icons/news.png" alt="" draggable="false">
+                        <span data-i18n="hud.news">News</span>
+                    </button>
+                    <button id="loading-shortcut-feedback" class="loading-shortcut-item" type="button" role="menuitem">
+                        <img src="items/icons/feedback.png" alt="" draggable="false">
+                        <span data-i18n="hud.feedback">Feedback</span>
+                    </button>
+                    <button id="loading-shortcut-settings" class="loading-shortcut-item" type="button" role="menuitem">
+                        <img src="items/icons/settings.png" alt="" draggable="false">
+                        <span data-i18n="menu.settings">Settings</span>
+                    </button>
+                    <button id="loading-shortcut-discord" class="loading-shortcut-item" type="button" role="menuitem">
+                        <svg viewBox="0 0 127.14 96.36" aria-hidden="true">
+                            <path d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,45.91,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,45.91,96.12,53,91.08,65.69,84.69,65.69Z" />
+                        </svg>
+                        <span>Discord</span>
+                    </button>
+                </div>
+                <button id="loading-shortcut-toggle" class="loading-shortcut" type="button" aria-label="Quick access" aria-expanded="false" aria-controls="loading-shortcut-list" title="Menu" data-i18n-title="hud.menu">
+                    <span class="loading-shortcut-lines" aria-hidden="true"><i></i><i></i><i></i></span>
+                </button>
             </div>
         </div>
 
-        <div id="play-now-wrap"
-            style="max-height: 0; opacity: 0; overflow: hidden; transition: max-height 0.6s cubic-bezier(.22,1,.36,1), opacity 0.45s ease;">
-            <button id="play-now-btn"
-                style="margin-top: 35px; padding: 14px 46px; border: 1px solid rgba(209, 56, 59, 0.5); border-radius: 10px; background: linear-gradient(90deg, #d1383b, #c7734a, #245f46); color: #ffffff; font-family: sans-serif; font-size: 18px; letter-spacing: 3px; text-transform: uppercase; font-weight: 800; cursor: pointer; box-shadow: 0 0 25px rgba(199, 115, 74, 0.8); text-shadow: 0 2px 8px rgba(0,0,0,0.6); transform: translateY(14px) scale(0.96); transition: transform 0.6s cubic-bezier(.22,1,.36,1), box-shadow 0.2s ease;"
-                onmouseover="this.style.boxShadow='0 0 35px rgba(199, 115, 74, 1)';"
-                onmouseout="this.style.boxShadow='0 0 25px rgba(199, 115, 74, 0.8)';" data-i18n="loading.play">
-                PLAY NOW</button>
+        <div id="play-now-wrap">
+            <button id="play-now-btn" type="button" data-i18n="loading.play">PLAY NOW</button>
             <div id="lang-choice" class="lang-choice">
                 <div class="lang-choice-title" data-i18n="lang.question">Language?</div>
                 <div class="lang-choice-btns">
-                    <button id="lang-en" class="lang-btn">English</button>
-                    <button id="lang-es" class="lang-btn">Español</button>
+                    <button id="lang-en" class="lang-btn" type="button">English</button>
+                    <button id="lang-es" class="lang-btn" type="button">Español</button>
                 </div>
             </div>
         </div>
+
+        <div id="loading-exit-black" aria-hidden="true"></div>
     </div>
 
     <div id="fade-overlay"
@@ -1045,37 +1054,61 @@
                 </div>
 
                 <div id="tab-config" class="op-tab-content"
-                    style="display: none; padding-top: 10px; font-family: sans-serif; text-align: left;">
+                    style="display: none; padding-top: 0px; font-family: sans-serif; text-align: left;">
 
-                    <div style="margin-bottom: 20px;">
-                        <label style="color: #aaa; font-size: 12px;" data-i18n="settings.language">Idioma</label>
-                        <select id="sel-language"
-                            style="width: 100%; padding: 8px; background: rgba(0,0,0,0.5); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; margin-top: 5px; outline: none; font-family: sans-serif;">
-                            <option value="en">English</option>
-                            <option value="es">Español</option>
-                        </select>
+                    <div class="settings-layout">
+                        <div class="settings-cats">
+                            <button type="button" id="settings-cat-up" class="inv-cat-nav settings-cat-nav" aria-label="Scroll up">&#9650;</button>
+                            <div id="settings-cat-list" class="settings-cat-list">
+                                <button type="button" class="settings-cat-btn active" data-cat="language" data-i18n="settings.language">Language</button>
+                                <button type="button" class="settings-cat-btn" data-cat="interface" data-i18n="settings.interface">Interface</button>
+                                <button type="button" class="settings-cat-btn" data-cat="weather" data-i18n="settings.weather">Weather &amp; Environment</button>
+                                <button type="button" class="settings-cat-btn" data-cat="graphics" data-i18n="settings.graphics">Graphics (FX)</button>
+                                <button type="button" class="settings-cat-btn" data-cat="audio" data-i18n="settings.audio">Audio &amp; Music</button>
+                                <button type="button" class="settings-cat-btn" data-cat="performance" data-i18n="settings.performance">Performance</button>
+                                <button type="button" class="settings-cat-btn" data-cat="mobile" id="settings-cat-mobile" data-i18n="settings.mobileControls">Mobile Controls</button>
+                                <button type="button" class="settings-cat-btn" data-cat="danger" data-i18n="settings.dangerZone">Danger Zone</button>
+                            </div>
+                            <button type="button" id="settings-cat-down" class="inv-cat-nav settings-cat-nav" aria-label="Scroll down">&#9660;</button>
+                        </div>
+
+                        <div id="settings-cat-content" class="settings-panels">
+                            <div class="settings-panel active" data-panel="language">
+                                <div style="margin-bottom: 20px;">
+                                    <label style="color: #aaa; font-size: 12px;" data-i18n="settings.language">Idioma</label>
+                                    <select id="sel-language"
+                                        style="width: 100%; padding: 8px; background: rgba(0,0,0,0.5); color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; margin-top: 5px; outline: none; font-family: sans-serif;">
+                                        <option value="en">English</option>
+                                        <option value="es">Español</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="settings-panel" data-panel="mobile">
+                    <div id="options-mobile-controls">
+                        <h4 data-i18n="settings.mobileControls" style="color: #3498db; margin: 0 0 15px 0;">Controles Móviles</h4>
+
+                        <div style="margin-bottom: 12px;">
+                            <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joySize">Tamaño Joysticks:</span> <span id="val-joy-size"
+                                    style="color:white; font-weight:bold;">120</span>px</label>
+                            <input type="range" id="sl-joy-size" min="80" max="200" value="120" style="width: 100%;">
+                        </div>
+
+                        <div style="margin-bottom: 12px;">
+                            <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joyX">Separación Lateral (X):</span> <span id="val-joy-x"
+                                    style="color:white; font-weight:bold;">30</span>px</label>
+                            <input type="range" id="sl-joy-x" min="10" max="150" value="30" style="width: 100%;">
+                        </div>
+
+                        <div style="margin-bottom: 25px;">
+                            <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joyY">Altura Base (Y):</span> <span id="val-joy-y"
+                                    style="color:white; font-weight:bold;">30</span>px</label>
+                            <input type="range" id="sl-joy-y" min="10" max="150" value="30" style="width: 100%;">
+                        </div>
                     </div>
+                            </div>
 
-                    <h4 data-i18n="settings.mobileControls" style="color: #3498db; margin: 0 0 15px 0;">Controles Móviles</h4>
-
-                    <div style="margin-bottom: 12px;">
-                        <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joySize">Tamaño Joysticks:</span> <span id="val-joy-size"
-                                style="color:white; font-weight:bold;">120</span>px</label>
-                        <input type="range" id="sl-joy-size" min="80" max="200" value="120" style="width: 100%;">
-                    </div>
-
-                    <div style="margin-bottom: 12px;">
-                        <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joyX">Separación Lateral (X):</span> <span id="val-joy-x"
-                                style="color:white; font-weight:bold;">30</span>px</label>
-                        <input type="range" id="sl-joy-x" min="10" max="150" value="30" style="width: 100%;">
-                    </div>
-
-                    <div style="margin-bottom: 25px;">
-                        <label style="color: #aaa; font-size: 12px;"><span data-i18n="settings.joyY">Altura Base (Y):</span> <span id="val-joy-y"
-                                style="color:white; font-weight:bold;">30</span>px</label>
-                        <input type="range" id="sl-joy-y" min="10" max="150" value="30" style="width: 100%;">
-                    </div>
-
+                            <div class="settings-panel" data-panel="interface">
                     <h4
                         style="color: #3498db; margin: 0 0 15px 0; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;"
                         data-i18n="settings.interface">
@@ -1112,6 +1145,9 @@
                     </div>
 
                     <!-- AÑADIR ESTO AL FINAL DEL TAB-CONFIG -->
+                            </div>
+
+                            <div class="settings-panel" data-panel="weather">
                     <h4
                         style="color: #3498db; margin: 0 0 15px 0; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;"
                         data-i18n="settings.weather">
@@ -1137,6 +1173,9 @@
                     </div>
 
                     <!-- REMPLACE THE GRAPHICS SECTION WITH THIS -->
+                            </div>
+
+                            <div class="settings-panel" data-panel="graphics">
                     <h4
                         style="color: #3498db; margin: 0 0 15px 0; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;"
                         data-i18n="settings.graphics">
@@ -1160,6 +1199,9 @@
                         <input type="range" id="sl-fx-vignette" min="0" max="100" value="0" style="width: 100%;">
                     </div>
 
+                            </div>
+
+                            <div class="settings-panel" data-panel="audio">
                     <h4
                         style="color: #3498db; margin: 0 0 15px 0; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;"
                         data-i18n="settings.audio">
@@ -1180,6 +1222,9 @@
                         <input type="range" id="sl-bgm-volume" min="0" max="100" value="15" style="width: 100%;">
                     </div>
                     <!-- RENDIMIENTO: nueva sección -->
+                            </div>
+
+                            <div class="settings-panel" data-panel="performance">
                     <h4
                         style="color:#e74c3c; margin:0 0 15px 0; border-top:1px solid rgba(255,255,255,0.1); padding-top:15px;"
                         data-i18n="settings.performance">
@@ -1234,6 +1279,9 @@
                     <div id="perf-preset-info"
                         style="background:rgba(231,76,60,0.12);border:1px solid rgba(231,76,60,0.3);border-radius:8px;padding:10px;font-size:11px;color:#e74c3c;margin-bottom:8px;display:none;">
                     </div>
+                            </div>
+
+                            <div class="settings-panel" data-panel="danger">
 
                     <!-- ⚠️ Zona de peligro -->
                     <div style="margin-top:24px; border-top:1px solid rgba(231,76,60,0.35); padding-top:16px;">
@@ -1245,6 +1293,9 @@
                             onmouseover="this.style.background='rgba(231,76,60,0.3)'"
                             onmouseout="this.style.background='rgba(231,76,60,0.15)'">
                             Eliminar cuenta</button>
+                    </div>
+                            </div>
+                        </div>
                     </div>
 
                 </div>
@@ -2780,11 +2831,14 @@
                     <button class="fx-mode" data-fx-mode="emote">Emote</button>
                 </div>
                 <div class="fx-transport">
+                    <button id="fx-undo" title="Deshacer (Ctrl+Z)" disabled>Undo</button>
+                    <button id="fx-redo" title="Rehacer (Ctrl+Y)" disabled>Redo</button>
                     <button id="fx-play" title="Play / Pause">▶</button>
                     <button id="fx-loop" class="active" title="Loop">↻</button>
                     <button id="fx-slow" title="Velocidad">1×</button>
                     <span id="fx-frame-label" class="fx-frame-label">F 0 / 24</span>
                     <button id="fx-gizmos" class="active" title="Anclas">Gizmos</button>
+                    <button id="fx-lock-anchors" title="Bloquear / desbloquear anclas">🔓 Mover anclas</button>
                     <button id="fx-test">Probar</button>
                     <button id="fx-save">Guardar</button>
                     <button id="fx-close">Cerrar</button>
@@ -2800,20 +2854,40 @@
                         <div class="fx-tree-item" data-fx-tree="emitters">Emisores <small id="fx-count-emitters">0</small></div>
                         <div class="fx-tree-item" data-fx-tree="trails">Trails <small id="fx-count-trails">0</small></div>
                     </div>
-                    <div class="fx-section-title">Biblioteca</div>
-                    <div id="fx-library-list" class="fx-preset-list"></div>
+                    <div class="fx-section-title">Biblioteca <small id="fx-library-count">0</small></div>
+                    <button id="fx-open-library" class="fx-matrix-open-btn" type="button">Abrir biblioteca FX</button>
+                    <div class="fx-lib-actions">
+                        <button id="fx-new-preset" class="fx-inline-btn" type="button">Nuevo preset</button>
+                        <button id="fx-delete-preset" class="fx-inline-btn" type="button">Eliminar preset</button>
+                    </div>
 
                     <div class="fx-section-title">Esta arma <small id="fx-owned-count">0</small></div>
                     <div id="fx-weapon-list" class="fx-preset-list"></div>
 
                     <div class="fx-section-title">Perfil del arma</div>
                     <div class="fx-weapon-profile">
+                        <label>Arma
+                            <select id="fx-weapon-select" style="width:100%;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:3px 4px;font-size:11px;"></select>
+                        </label>
                         <label>Primary
                             <input id="fx-palette-primary" type="color" value="#b06cff">
                         </label>
                         <label>Accent
                             <input id="fx-palette-accent" type="color" value="#ffffff">
                         </label>
+                        <label>Pasos
+                            <select id="fx-footstep-action" style="width:100%;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:3px 4px;font-size:11px;">
+                                <option value="run">Run (polvo+paso)</option>
+                                <option value="walk">Walk (solo paso)</option>
+                            </select>
+                        </label>
+                        <label>Intervalo ms
+                            <input id="fx-footstep-interval" type="number" min="200" max="2500" step="20" value="620" style="width:100%;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:3px 4px;font-size:11px;">
+                        </label>
+                        <label>Volumen FX
+                            <input id="fx-sound-volume" type="number" min="0" max="1" step="0.05" value="0.45" style="width:100%;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:3px 4px;font-size:11px;">
+                        </label>
+                        <button id="fx-reset-anchors" class="fx-inline-btn" type="button" title="Quita tus anclas personalizadas y vuelve a la punta del arma y puntos por defecto">Restablecer anclas a los puntos del arma</button>
                     </div>
 
                     <div class="fx-section-title">Stance Matrix</div>
@@ -2823,10 +2897,12 @@
                 <main class="fx-center">
                     <div id="fx-preview" class="fx-preview">
                         <div class="fx-grid"></div>
-                        <div class="fx-anchor" data-fx-anchor="head" style="left:50%; top:36%;">head</div>
-                        <div class="fx-anchor" data-fx-anchor="hand" style="left:54%; top:50%;">hand</div>
-                        <div class="fx-anchor" data-fx-anchor="weaponTip" style="left:69%; top:50%;">weaponTip</div>
-                        <div class="fx-anchor" data-fx-anchor="feet" style="left:50%; top:63%;">feet</div>
+                        <div class="fx-anchor" data-fx-anchor="head"><span>head</span></div>
+                        <div class="fx-anchor" data-fx-anchor="hand"><span>hand</span></div>
+                        <div class="fx-anchor" data-fx-anchor="weaponTip"><span>weaponTip</span></div>
+                        <div class="fx-anchor" data-fx-anchor="feet"><span>feet</span></div>
+                        <div class="fx-anchor" data-fx-anchor="root"><span>root</span></div>
+                        <div class="fx-origin"><span>spawn</span></div>
                         <div class="fx-preview-hint">Preview Pixi · selecciona un efecto y pulsa Probar</div>
                     </div>
 
@@ -2838,6 +2914,16 @@
                                 <span id="fx-clip-meta"></span>
                             </div>
                             <span id="fx-timeline-status">Preset: Muzzle Pistol Fire</span>
+                        </div>
+                        <div class="fx-editor-row fx-clip-editor">
+                            <span>Clip</span>
+                            <input id="fx-clip-name-edit" type="text" placeholder="Nombre">
+                            <label>Frames <input id="fx-clip-frames-edit" type="number" min="1" max="240" step="1"></label>
+                            <label>FPS <input id="fx-clip-fps-edit" type="number" min="1" max="120" step="1"></label>
+                            <button id="fx-clip-apply" type="button">Aplicar</button>
+                            <button id="fx-clip-add" type="button">Nuevo clip</button>
+                            <button id="fx-clip-delete" type="button">Borrar clip</button>
+                            <button id="fx-clip-clear-fx" type="button">Quitar FX</button>
                         </div>
                         <div class="fx-timeline-grid">
                             <div class="fx-labels">
@@ -2853,6 +2939,20 @@
                                 <div class="fx-lane" id="fx-track-sound"></div>
                                 <div class="fx-playhead" id="fx-playhead"></div>
                             </div>
+                        </div>
+                        <div class="fx-editor-row fx-marker-editor">
+                            <span id="fx-marker-edit-info">Marker: -</span>
+                            <label>Frame <input id="fx-marker-frame" type="number" min="0" step="1"></label>
+                            <input id="fx-marker-label" type="text" placeholder="Label">
+                            <input id="fx-marker-sound" type="text" placeholder="Sound id / URL">
+                            <select id="fx-marker-track">
+                                <option value="emitter">Emitter</option>
+                                <option value="trail">Trail</option>
+                                <option value="sound">Sound</option>
+                            </select>
+                            <button id="fx-marker-apply" type="button">Aplicar</button>
+                            <button id="fx-marker-add" type="button">Anadir marker</button>
+                            <button id="fx-marker-delete" type="button">Borrar marker</button>
                         </div>
                     </div>
                 </main>
@@ -2881,10 +2981,14 @@
 
                         <label>Textura</label>
                         <select id="fx-inspector-texture">
-                            <option value="fx_spark_01">fx_spark_01</option>
-                            <option value="fx_smoke_01">fx_smoke_01</option>
-                            <option value="fx_ring_01">fx_ring_01</option>
-                            <option value="fx_slash_01">fx_slash_01</option>
+                            <option value="fx_spark_01">fx_spark_01 (Atlas PNG)</option>
+                            <option value="proc_spark_01">proc_spark_01 (Procedural)</option>
+                            <option value="fx_smoke_01">fx_smoke_01 (Atlas PNG)</option>
+                            <option value="proc_smoke_01">proc_smoke_01 (Procedural)</option>
+                            <option value="fx_ring_01">fx_ring_01 (Atlas PNG)</option>
+                            <option value="proc_ring_01">proc_ring_01 (Procedural)</option>
+                            <option value="fx_slash_01">fx_slash_01 (Atlas PNG)</option>
+                            <option value="proc_slash_01">proc_slash_01 (Procedural)</option>
                         </select>
 
                         <label>Blend</label>
@@ -2896,8 +3000,8 @@
                         </select>
 
                         <div class="fx-field-row">
-                            <div><label>Burst</label><input id="fx-inspector-burst" type="number" value="8"></div>
-                            <div><label>Gravity</label><input id="fx-inspector-gravity" type="number" value="0"></div>
+                            <div><label>Burst</label><input id="fx-inspector-burst" type="number" min="1" max="120" step="1" value="8"></div>
+                            <div><label>Gravity</label><input id="fx-inspector-gravity" type="number" min="-500" max="500" step="1" value="0"></div>
                         </div>
 
                         <label>Life</label>
@@ -2914,17 +3018,51 @@
                         </div>
                         <button id="fx-use-palette" class="fx-inline-btn" type="button">Usar paleta del arma</button>
 
+                        <div class="fx-section-title fx-tuning-title">Tamaño</div>
+                        <div class="fx-field-row">
+                            <div><label>Tamaño ×</label><input id="fx-inspector-scale" type="number" min="0.1" max="4" step="0.05" value="1"></div>
+                            <div><label>Opacidad</label><input id="fx-inspector-opacity" type="number" min="0.05" max="1" step="0.05" value="1"></div>
+                        </div>
+                        <div class="fx-field-row">
+                            <div><label>Inicio %</label><input id="fx-inspector-start-size" type="number" min="10" max="500" step="5" value="100"></div>
+                            <div><label>Final %</label><input id="fx-inspector-end-size" type="number" min="10" max="500" step="5" value="100"></div>
+                        </div>
+
+                        <div class="fx-section-title fx-tuning-title">Dispersión</div>
+                        <div class="fx-field-row">
+                            <div><label>Spread °</label><input id="fx-inspector-spread" type="number" min="0" max="360" step="1" value="72"></div>
+                            <div><label>Ángulo °</label><input id="fx-inspector-angle-offset" type="number" min="-180" max="180" step="1" value="0"></div>
+                        </div>
+                        <div class="fx-field-row">
+                            <div><label>Offset X</label><input id="fx-inspector-offset-x" type="number" min="-80" max="80" step="1" value="0"></div>
+                            <div><label>Offset Y</label><input id="fx-inspector-offset-y" type="number" min="-80" max="80" step="1" value="0"></div>
+                        </div>
+                        <div class="fx-field-row">
+                            <div><label>Drag</label><input id="fx-inspector-drag" type="number" min="0" max="4" step="0.05" value="1"></div>
+                            <div><label>Spin</label><input id="fx-inspector-spin" type="number" min="0" max="4" step="0.05" value="1"></div>
+                        </div>
+                        <label class="fx-check-row"><input id="fx-inspector-flash" type="checkbox" checked> Flash de ancla (muzzle / impacto / melee)</label>
+
+                        <div class="fx-section-title fx-tuning-title">Trail</div>
+                        <div class="fx-field-row fx-field-row-3">
+                            <div><label>Largo</label><input id="fx-inspector-trail-length" type="number" min="10" max="96" step="1" value="42"></div>
+                            <div><label>Segmentos</label><input id="fx-inspector-trail-segments" type="number" min="2" max="8" step="1" value="5"></div>
+                            <div><label>Paso ms</label><input id="fx-inspector-trail-step" type="number" min="12" max="50" step="1" value="24"></div>
+                        </div>
+                        <button id="fx-reset-tuning" class="fx-inline-btn" type="button">Restablecer tuning del efecto</button>
+
                         <div class="fx-inspector-actions">
                             <button id="fx-test-effect" type="button">Probar efecto</button>
                             <button id="fx-duplicate" type="button">Duplicar para esta arma</button>
+                            <button id="fx-new-effect" type="button">Nuevo efecto</button>
+                            <button id="fx-delete-effect" type="button">Eliminar efecto</button>
                             <button id="fx-assign" type="button">Asignar al evento</button>
+                            <button id="fx-unassign" type="button">Quitar fx del evento</button>
                             <div id="fx-assign-target" class="fx-assign-target">Evento: ninguno</div>
                             <div id="fx-marker-effect" class="fx-assign-target">Asignado: —</div>
                         </div>
 
-                        <div id="fx-inspector-note" class="fx-inspector-note">
-                            Shell visual. El runtime de partículas se conecta en la siguiente fase.
-                        </div>
+                        <div id="fx-inspector-note" class="fx-inspector-note">Persistencia Mongo + runtime Pixi. Guarda para aplicar los cambios.</div>
                     </div>
                 </aside>
             </div>
@@ -2938,13 +3076,39 @@
                 <button id="fx-close-matrix" type="button">Cerrar</button>
             </div>
             <div id="fx-matrix-table" class="fx-matrix-table"></div>
+            <div id="fx-matrix-editor" class="fx-matrix-editor">
+                <span id="fx-matrix-cell-label">Celda: -</span>
+                <label>Estado
+                    <select id="fx-matrix-state">
+                        <option value="inherited">inherited</option>
+                        <option value="override">override</option>
+                        <option value="empty">empty</option>
+                    </select>
+                </label>
+                <label>Clip <select id="fx-matrix-clip"></select></label>
+                <button id="fx-matrix-apply" type="button">Aplicar celda</button>
+                <button id="fx-matrix-open-clip" type="button">Abrir clip</button>
+            </div>
             <div class="fx-matrix-legend">
                 <span class="fx-legend-dot inherited"></span> heredado
                 <span class="fx-legend-dot override"></span> override
                 <span class="fx-legend-dot empty"></span> vacío
-                <span class="fx-matrix-hint">Click en una celda para abrir ese clip.</span>
+                <span class="fx-matrix-hint">Click en una celda para editarla.</span>
             </div>
         </div>
+    </div>
+
+    <div id="fx-library-backdrop" class="fx-library-backdrop" style="display:none;"></div>
+    <div id="fx-library-modal" class="fx-library-modal" style="display:none;">
+        <div class="fx-library-header">
+            <h3>Biblioteca FX <span id="fx-library-modal-count"></span></h3>
+            <button id="fx-library-close" type="button">Cerrar</button>
+        </div>
+        <div class="fx-library-toolbar">
+            <input id="fx-library-search" type="text" placeholder="Buscar por nombre, tipo, textura o id...">
+            <div id="fx-library-cats" class="fx-library-cats"></div>
+        </div>
+        <div id="fx-library-modal-grid" class="fx-library-grid"></div>
     </div>
 
     <div id="joystick-zone">
@@ -4152,33 +4316,35 @@
     <script src="js/perf_profiler.js?v=5"></script>
     <script src="js/i18n.js?v=88"></script>
     <script src="js/audio_manager.js?v=31"></script>
-    <script src="js/game_core.js?v=79"></script>
+    <script src="js/game_core.js?v=83"></script>
+    <script src="js/loading_intro.js?v=13"></script>
 
     <script src="js/fx_dust.js?v=31"></script>
     <script src="js/minigames/soccer.js?v=31"></script>
     <script src="js/ui_modals.js?v=39"></script>
-    <script src="js/ui_settings.js?v=39"></script>
+    <script src="js/ui_settings.js?v=40"></script>
     <script src="js/ui_phone.js?v=102"></script>
 <script src="js/ui_profile_customize.js?v=2"></script>
     <script src="js/ui_battlepass.js?v=31"></script>
     <script src="js/ui_tasks.js?v=33"></script>
-    <script src="js/ui_chat.js?v=34"></script>
+    <script src="js/ui_chat.js?v=35"></script>
     <script src="js/ui_aargscript.js?v=31"></script>
     <script src="js/ui_admin.js?v=36"></script>
     <script src="js/ui_editor.js?v=53"></script>
     <script src="js/ui_anim_timeline.js?v=16"></script>
-    <script src="js/ui_fx_studio.js?v=15"></script>
+    <script src="js/fx_runtime.js?v=10"></script>
+    <script src="js/ui_fx_studio.js?v=30"></script>
     <script src="js/ui_map_editor.js?v=52"></script>
     <script src="js/ui_shop.js?v=40"></script>
-    <script src="js/ui_inventory.js?v=51"></script>
+    <script src="js/ui_inventory.js?v=52"></script>
     <script src="js/ui_island.js?v=37"></script>
-    <script src="js/ui_joystick.js?v=31"></script>
-    <script src="js/input_pc.js?v=32"></script>
-    <script src="js/net_client.js?v=98"></script>
+    <script src="js/ui_joystick.js?v=32"></script>
+    <script src="js/input_pc.js?v=34"></script>
+    <script src="js/net_client.js?v=106"></script>
     <script src="js/ui_discovery.js?v=31"></script>
-    <script src="js/engine_loop.js?v=145"></script>
+    <script src="js/engine_loop.js?v=154"></script>
 
-    <script src="js/pixi_world.js?v=72"></script>
+    <script src="js/pixi_world.js?v=79"></script>
     <script src="js/pixi_minimap.js?v=1"></script>
     <script src="js/pixi_previews.js?v=5"></script>
     <script src="js/pixi_icons.js?v=1"></script>

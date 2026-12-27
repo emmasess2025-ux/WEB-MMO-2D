@@ -2067,6 +2067,9 @@ const openQuickSwapDrawer = () => {
                         player.reloadStartTime = Date.now();
                         player.reloadDuration = stats.reloadTime;
                         playItemSound(itemId, 'reload', 0.6);
+                        if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                            window.AargonFxRuntime.playInWorld(player.equippedWeapon, 'reload', player.worldX || 0, player.worldY || 0, { angle: window.AargonFxRuntime.frameAngle(player.frameY || 0), dir: player.frameY || 0 });
+                        }
                         player.reloadTimeout = setTimeout(() => {
                             player.ammo = stats.magSize;
                             if (ws && ws.readyState === WebSocket.OPEN) ws.send(MessagePack.encode({ type: 'reload_weapon', weaponId: player.equippedWeapon }));
@@ -2374,6 +2377,9 @@ function _real_update(currentTime) {
     if (isCinematicLoading && (player.vx !== 0 || player.vy !== 0 || isMouseDown)) {
         isCinematicLoading = false;
         floorDirty = false;
+        if (window.AargonLoadingIntro && typeof window.AargonLoadingIntro.abort === 'function') {
+            try { window.AargonLoadingIntro.abort(); } catch (e) { }
+        }
         if (uiLoadingScreen) uiLoadingScreen.style.display = 'none';
     }
     // ... resto del código ...
@@ -2549,8 +2555,15 @@ function _real_update(currentTime) {
         player.vx = 0; player.vy = 0; player.isMoving = false; isShooting = false;
     }
 
+    // Loading intro: keep the player idle while the live world tour is on screen.
+    // The intro module is authoritative so an in-boot login cannot drop the tour.
+    const introLoadingActive = !!(window.AargonLoadingIntro && typeof window.AargonLoadingIntro.isActive === 'function' && window.AargonLoadingIntro.isActive());
+    if (isCinematicLoading || introLoadingActive) {
+        player.vx = 0; player.vy = 0; player.isMoving = false; isShooting = false;
+    }
+
     /// --- CONTROLES HÍBRIDOS (MOUSE + TOUCH) ---
-    if (!player.isDead && !window.cinematicLock) {
+    if (!player.isDead && !window.cinematicLock && !isCinematicLoading && !introLoadingActive) {
 
         // 🛑 EL FIX: SISTEMA DE HIT-STOP SUAVE (SIN JITTER) 🛑
         let speedMult = 1;
@@ -2761,6 +2774,68 @@ function _real_update(currentTime) {
     }
 
     // Bridge zones: evaluate after the final position/collision this frame.
+    // FX footstep runtime (run/walk clips from the equipped weapon profile).
+    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+        var __fxStep = window.__fxFootstepState || (window.__fxFootstepState = { wasMoving: false, moved: 0, lastX: player.worldX, lastY: player.worldY, nextAt: 0 });
+        var __fxNow = performance.now();
+        var __fxCanStep = !!player.isMoving && !player.isDead && !player.isSitting && !player.isSwimming && !window.cinematicLock && !(typeof editMode !== 'undefined' && editMode);
+        if (!__fxCanStep) {
+            if (__fxStep.wasMoving && !player.isDead && !player.isSitting && !player.isSwimming && !window.cinematicLock && !(typeof editMode !== 'undefined' && editMode)) {
+                window.AargonFxRuntime.playInWorld(player.equippedWeapon || 'none', 'idle', player.worldX, player.worldY, {
+                    angle: window.AargonFxRuntime.frameAngle(player.frameY || 0),
+                    dir: player.frameY || 0,
+                    fallbackWeaponId: 'ar_pistol'
+                });
+            }
+            __fxStep.wasMoving = false;
+            __fxStep.moved = 0;
+            __fxStep.nextAt = 0;
+            __fxStep.lastX = player.worldX;
+            __fxStep.lastY = player.worldY;
+        } else if (!__fxStep.wasMoving) {
+            __fxStep.wasMoving = true;
+            __fxStep.lastX = player.worldX;
+            __fxStep.lastY = player.worldY;
+            __fxStep.moved = 0;
+            __fxStep.nextAt = __fxNow + 120;
+        } else {
+            __fxStep.moved += Math.hypot(player.worldX - __fxStep.lastX, player.worldY - __fxStep.lastY);
+            __fxStep.lastX = player.worldX;
+            __fxStep.lastY = player.worldY;
+            if (__fxNow >= __fxStep.nextAt && __fxStep.moved >= 0.6) {
+                var __fxCfg = typeof window.AargonFxRuntime.footstepConfig === 'function'
+                    ? window.AargonFxRuntime.footstepConfig(player.equippedWeapon || 'none')
+                    : { action: 'run', intervalMs: 620, volume: 0.45 };
+                var __fxAng = window.AargonFxRuntime.frameAngle(player.frameY || 0);
+                window.AargonFxRuntime.playInWorld(player.equippedWeapon || 'none', __fxCfg.action, player.worldX, player.worldY, { angle: __fxAng, dir: player.frameY || 0, fallbackWeaponId: 'ar_pistol', volume: __fxCfg.volume });
+                __fxStep.moved = 0;
+                __fxStep.nextAt = __fxNow + __fxCfg.intervalMs;
+            }
+        }
+    }
+
+    // Aim FX: right mouse button (PC) or aim joystick (touch).
+    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+        var __fxAim = window.__fxAimState || (window.__fxAimState = { active: false });
+        var __fxWantsAim = !!(window.isAiming) && !player.isDead && !player.isSitting && !player.isSwimming && !window.cinematicLock && !(typeof editMode !== 'undefined' && editMode);
+        if (__fxWantsAim !== __fxAim.active) {
+            __fxAim.active = __fxWantsAim;
+            if (__fxWantsAim) {
+                window.AargonFxRuntime.playInWorld(player.equippedWeapon || 'none', 'aim', player.worldX, player.worldY, {
+                    angle: window.AargonFxRuntime.frameAngle(player.frameY || 0),
+                    dir: player.frameY || 0,
+                    fallbackWeaponId: 'ar_pistol'
+                });
+            }
+        }
+    }
+
+    // Emote state expires automatically (2.6s) so the network update clears it.
+    if (player.emote && player.emoteUntil && Date.now() >= player.emoteUntil) {
+        player.emote = '';
+        player.emoteUntil = 0;
+    }
+
     updateBridgeZones(player.worldX, player.worldY);
 
     // Camera must use the final position after movement/collision this frame.
@@ -2771,6 +2846,24 @@ function _real_update(currentTime) {
     }
     window._lastRenderX = player.worldX;
     window._lastRenderY = player.worldY;
+
+    // Loading intro: live cinematic camera tour. It never moves the player;
+    // only the render camera is offset until the player presses Play.
+    // Driven by the intro module itself so an in-boot login_success cannot
+    // disable it (isCinematicLoading is toggled by older login code).
+    let introCinematicCam = null;
+    const introCamActive = !!(window.AargonLoadingIntro && typeof window.AargonLoadingIntro.isCameraActive === 'function' && window.AargonLoadingIntro.isCameraActive());
+    if (introCamActive && typeof window.AargonLoadingIntro.getCamera === 'function') {
+        try {
+            introCinematicCam = window.AargonLoadingIntro.getCamera(performance.now(), zoomLevel);
+        } catch (e) {
+            introCinematicCam = null;
+        }
+        if (introCinematicCam) {
+            renderWorldX = introCinematicCam.worldX;
+            renderWorldY = introCinematicCam.worldY;
+        }
+    }
 
     // --- 3. SHOOTING & COMBAT PHYSICS ---
     // 🛑 EL FIX: Si el objeto no es un arma real, usamos las estadísticas de "none" (Manos vacías)
@@ -2817,6 +2910,9 @@ function _real_update(currentTime) {
 
                 const hitOriginX = player.worldX + (d.hitX || 0);
                 const hitOriginY = player.worldY + (d.hitY || 0);
+                if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                    window.AargonFxRuntime.playInWorld(player.equippedWeapon, 'melee', player.worldX + Math.cos(trueHitAngle) * 12, player.worldY + Math.sin(trueHitAngle) * 12, { angle: trueHitAngle, dir: player.frameY || 0, fallbackWeaponId: 'ar_pistol' });
+                }
 
                 // 3. Escanear a todos los enemigos vivos
                 for (let id in otherPlayers) {
@@ -2946,8 +3042,10 @@ function _real_update(currentTime) {
                     player.lastShotTime = Date.now();
 
                     // Disparar flash visual en el cañón
-                    if (typeof triggerMuzzleFlash === 'function') {
-                        triggerMuzzleFlash(spawnX, spawnY, finalAngle, currentWeaponStats.color || "#f1c40f");
+                    // Muzzle FX is owned by the weapon's FX Studio shoot clip
+                    // via AargonFxRuntime.playInWorld below (no legacy flash).
+                    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                        window.AargonFxRuntime.playInWorld(player.equippedWeapon, 'shoot', player.worldX, player.worldY, { angle: finalAngle, dir: player.frameY || 0 });
                     }
 
                     // ==========================================================
@@ -3023,6 +3121,9 @@ function _real_update(currentTime) {
                     player.reloadStartTime = Date.now();
                     player.reloadDuration = currentWeaponStats.reloadTime;
                     playItemSound(player.equippedWeapon, 'reload', 0.7);
+                    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                        window.AargonFxRuntime.playInWorld(player.equippedWeapon, 'reload', player.worldX || 0, player.worldY || 0, { angle: window.AargonFxRuntime.frameAngle(player.frameY || 0), dir: player.frameY || 0 });
+                    }
                     if (player.reloadTimeout) clearTimeout(player.reloadTimeout);
                     player.reloadTimeout = setTimeout(() => {
                         player.ammo = currentWeaponStats.magSize;
@@ -3176,7 +3277,12 @@ function _real_update(currentTime) {
 
                 if (p.x >= baseHitX - hw && p.x <= baseHitX + hw && p.y >= baseHitY - hh && p.y <= baseHitY + hh) {
                     hitSomeone = true;
-                    spawnSpark(p.x, p.y, 12, p.color || "#f1c40f");
+                    var baseImpactAngle = Math.atan2(p.vy || 0, p.vx || 0);
+                    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.spawnShared === 'function') {
+                        window.AargonFxRuntime.spawnShared('hit_spark_small', p.x, p.y, { angle: baseImpactAngle });
+                    } else if (typeof spawnSpark === 'function') {
+                        spawnSpark(p.x, p.y, 12, p.color || "#f1c40f");
+                    }
                     if (p.owner === myId) {
                         if (ws && ws.readyState === WebSocket.OPEN) {
                             ws.send(MessagePack.encode({
@@ -3197,18 +3303,8 @@ function _real_update(currentTime) {
         }
     }
 
-    // === EL HACK MAESTRO DE LA CÁMARA CINEMÁTICA ===
-    let realPlayerX = player.worldX;
-    let realPlayerY = player.worldY;
-
-    if (isCinematicLoading) {
-        cinematicTimer += 0.002; // Velocidad del dron (súbela a 0.005 si quieres que vuele más rápido)
-
-        // EL FIX: Usamos realPlayerX y realPlayerY como el centro de la órbita.
-        // 400 y 300 es la distancia en píxeles hacia afuera (una órbita ovalada).
-        player.worldX = realPlayerX + (Math.cos(cinematicTimer) * 400);
-        player.worldY = realPlayerY + (Math.sin(cinematicTimer) * 300);
-    }
+    // (Loading camera tour is driven by window.AargonLoadingIntro above; the
+    // old player-orbit hack was removed so the player never moves while loading.)
 
     if (window.AargonPerf) window.AargonPerf.end('logic');
 
@@ -3733,6 +3829,59 @@ function _real_update(currentTime) {
         p.worldX += dx * lerpFactor;
         p.worldY += dy * lerpFactor;
 
+        // Remote emote: play the emote_dance clip once when a player starts it.
+        var __rpEmoteNow = p.emote || '';
+        if (__rpEmoteNow !== p.__lastEmote) {
+            p.__lastEmote = __rpEmoteNow;
+            if (__rpEmoteNow === 'dance' && !p.isDead && window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                window.AargonFxRuntime.playInWorld(p.equippedWeapon || 'none', 'emote_dance', p.worldX || 0, p.worldY || 0, {
+                    angle: window.AargonFxRuntime.frameAngle(p.frameY || 0),
+                    dir: p.frameY || 0,
+                    fallbackWeaponId: 'ar_pistol'
+                });
+            }
+        }
+
+        // FX footstep runtime for remote players.
+        if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+            var __rpStep = p.__fxStep || (p.__fxStep = { wasMoving: false, moved: 0, lastX: p.worldX, lastY: p.worldY, nextAt: 0 });
+            var __rpNow = performance.now();
+            var __rpCanStep = !p.isDead && !p.isSitting && !p.isSwimming && !p.invisibleEnabled && !!(p.isMoving || p.isVisuallyMoving || distSq > 0.25);
+            if (!__rpCanStep) {
+                if (__rpStep.wasMoving && !p.isDead && !p.isSitting && !p.isSwimming && !p.invisibleEnabled) {
+                    window.AargonFxRuntime.playInWorld(p.equippedWeapon || 'none', 'idle', p.worldX, p.worldY, {
+                        angle: window.AargonFxRuntime.frameAngle(p.frameY || 0),
+                        dir: p.frameY || 0,
+                        fallbackWeaponId: 'ar_pistol'
+                    });
+                }
+                __rpStep.wasMoving = false;
+                __rpStep.moved = 0;
+                __rpStep.nextAt = 0;
+                __rpStep.lastX = p.worldX;
+                __rpStep.lastY = p.worldY;
+            } else if (!__rpStep.wasMoving) {
+                __rpStep.wasMoving = true;
+                __rpStep.lastX = p.worldX;
+                __rpStep.lastY = p.worldY;
+                __rpStep.moved = 0;
+                __rpStep.nextAt = __rpNow + 140;
+            } else {
+                __rpStep.moved += Math.hypot(p.worldX - __rpStep.lastX, p.worldY - __rpStep.lastY);
+                __rpStep.lastX = p.worldX;
+                __rpStep.lastY = p.worldY;
+                if (__rpNow >= __rpStep.nextAt && __rpStep.moved >= 0.5) {
+                    var __rpCfg = typeof window.AargonFxRuntime.footstepConfig === 'function'
+                        ? window.AargonFxRuntime.footstepConfig(p.equippedWeapon || 'none')
+                        : { action: 'run', intervalMs: 620, volume: 0.45 };
+                    var __rpAng = window.AargonFxRuntime.frameAngle(p.frameY || 0);
+                    window.AargonFxRuntime.playInWorld(p.equippedWeapon || 'none', __rpCfg.action, p.worldX, p.worldY, { angle: __rpAng, dir: p.frameY || 0, fallbackWeaponId: 'ar_pistol', volume: __rpCfg.volume });
+                    __rpStep.moved = 0;
+                    __rpStep.nextAt = __rpNow + __rpCfg.intervalMs;
+                }
+            }
+        }
+
         // 2. Truco visual: Forzar que las piernas se muevan mientras haya deslizamiento
         if (!p.isMoving) {
             if (distSq < 9) {
@@ -3835,7 +3984,7 @@ function _real_update(currentTime) {
     }
 
     // 🚀 EL FIX DEL JITTER: el jugador SIEMPRE dead center, salvo cuando la cámara enfoca otra zona
-    const _camLocked = (window.camFocus && window.camFocus.active) || window.camReturn;
+    const _camLocked = (window.camFocus && window.camFocus.active) || window.camReturn || !!introCinematicCam;
     const myDrawX = _camLocked
         ? Math.floor(screenCenterX + (player.worldX - renderWorldX) * zoomLevel)
         : screenCenterX;
@@ -3844,11 +3993,11 @@ function _real_update(currentTime) {
         : screenCenterY;
 
     // 🐾 Compañero DEBAJO del jugador
-    if (!pixiCompanionsActive) drawCompanionSprite(ctx, player, myDrawX, myDrawY, zoomLevel);
+    if (!pixiCompanionsActive && !introCamActive) drawCompanionSprite(ctx, player, myDrawX, myDrawY, zoomLevel);
     // 👇 DIBUJO LIMPIO DEL ENSAMBLADOR PARA TI 👇
-    if (!pixiEntitiesActive) drawModularCharacter(ctx, player, myDrawX, myDrawY, zoomLevel);
+    if (!pixiEntitiesActive && !introCamActive) drawModularCharacter(ctx, player, myDrawX, myDrawY, zoomLevel);
 
-    if (!pixiEntitiesActive && localIsHit && !player.isDead) {
+    if (!pixiEntitiesActive && !introCamActive && localIsHit && !player.isDead) {
         ctx.fillStyle = "rgba(255, 0, 0, 0.5)";
         ctx.beginPath(); ctx.arc(myDrawX, myDrawY, 12 * zoomLevel, 0, Math.PI * 2); ctx.fill();
     }
@@ -3874,50 +4023,8 @@ function _real_update(currentTime) {
         ctx.restore();
     }
 
-    // --- MUZZLE FLASHES DRAW & UPDATE ---
-    if (!pixiFxActive && window.muzzleFlashes && window.muzzleFlashes.length > 0) {
-        for (let m = window.muzzleFlashes.length - 1; m >= 0; m--) {
-            const mf = window.muzzleFlashes[m];
-            mf.life -= dtScale;
-            if (mf.life <= 0) {
-                window.muzzleFlashes.splice(m, 1);
-                continue;
-            }
-            const alpha = Math.max(0, mf.life / mf.maxLife);
-            const mDrawX = Math.floor(screenCenterX + (mf.x - renderWorldX) * zoomLevel);
-            const mDrawY = Math.floor(screenCenterY + (mf.y - renderWorldY) * zoomLevel);
-            const flashRadius = (4 + (1 - alpha) * 3) * zoomLevel;
-
-            ctx.save();
-            ctx.translate(mDrawX, mDrawY);
-            ctx.rotate(mf.angle);
-            ctx.globalAlpha = alpha;
-
-            // Outer glow
-            ctx.fillStyle = mf.color || "#f39c12";
-            ctx.beginPath();
-            ctx.arc(0, 0, flashRadius, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Inner bright core
-            ctx.fillStyle = "#ffffff";
-            ctx.beginPath();
-            ctx.arc(0, 0, flashRadius * 0.5, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Forward spark burst
-            ctx.fillStyle = "rgba(255, 240, 180, 0.85)";
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.lineTo(flashRadius * 2.2, -flashRadius * 0.7);
-            ctx.lineTo(flashRadius * 2.8, 0);
-            ctx.lineTo(flashRadius * 2.2, flashRadius * 0.7);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.restore();
-        }
-    }
+    // Muzzle flash is fully owned by FX Studio shoot clips; the legacy
+    // window.muzzleFlashes Canvas2D burst block was removed.
 
     // --- DRAW PROJECTILES DINÁMICOS (CON TRACERS) ---
     if (!pixiFxActive) {
@@ -4565,7 +4672,7 @@ function _real_update(currentTime) {
     const myTopLeftX = myDrawX - (scaledWidth / 2);
     const myTopLeftY = myDrawY - (scaledHeight / 2);
 
-    if (!pixiLabelsActive) {
+    if (!pixiLabelsActive && !introCamActive) {
         drawHealthBar(myTopLeftX, myTopLeftY, player.hp, player.maxHp || 100, scaledWidth, player.lastHpUpdateTime);
         drawDynamicBubble(player.message, player.messageTimer, player.isTyping, player.isSpeaking, myTopLeftX, myTopLeftY, scaledWidth);
         drawNametag(player, myTopLeftX, myTopLeftY, scaledWidth, scaledHeight, "#f1c40f");
@@ -4750,11 +4857,6 @@ function _real_update(currentTime) {
         window.AargonPerf.end('render');
     }
 
-    // Restaurar la posición física real para que la red y la física sigan perfectas
-    if (isCinematicLoading) {
-        player.worldX = realPlayerX;
-        player.worldY = realPlayerY;
-    }
     // --- ACTUALIZAR EL LABORATORIO MELEE EN VIVO ---
     const skelEd = document.getElementById('skeleton-editor');
     if (skelEd && skelEd.style.display !== 'none' && currentGaniTab === 'melee') {
@@ -4790,7 +4892,8 @@ function _real_update(currentTime) {
                 player.message !== window.lastNetMsg ||
                 player.isTyping !== window.lastNetTyping ||
                 player.isSitting !== window.lastNetSitting ||
-                player.isSwimming !== window.lastNetSwimming
+                player.isSwimming !== window.lastNetSwimming ||
+                (player.emote || '') !== (window.lastNetEmote || '')
             );
 
             // Solo enviamos si algo cambió, o si pasaron 2 segundos por seguridad
@@ -4806,6 +4909,7 @@ function _real_update(currentTime) {
                         isTyping: player.isTyping,
                         isSitting: player.isSitting,
                         isSwimming: player.isSwimming,
+                        emote: player.emote || '',
                         equippedWeapon: player.equippedWeapon
                     }
                 }));
@@ -4815,6 +4919,7 @@ function _real_update(currentTime) {
                 window.lastNetDir = player.frameY; window.lastNetMoving = player.isMoving;
                 window.lastNetWep = player.equippedWeapon; window.lastNetMsg = player.message;
                 window.lastNetTyping = player.isTyping; window.lastNetSitting = player.isSitting; window.lastNetSwimming = player.isSwimming;
+                window.lastNetEmote = player.emote || '';
                 window.lastForceSendTime = timeNow;
             }
         }
@@ -4825,6 +4930,24 @@ function _real_update(currentTime) {
         window.AargonPerf.endFrame();
     }
 }
+
+// FX Studio emote action: /dance or /emote in chat.
+window.triggerPlayerEmote = function (name) {
+    if (typeof player === 'undefined' || !player || player.isDead) return false;
+    var em = String(name || 'dance').toLowerCase();
+    if (em === 'emote_dance') em = 'dance';
+    if (em !== 'dance') return false;
+    player.emote = 'dance';
+    player.emoteUntil = Date.now() + 2600;
+    if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+        window.AargonFxRuntime.playInWorld(player.equippedWeapon || 'none', 'emote_dance', player.worldX || 0, player.worldY || 0, {
+            angle: typeof window.AargonFxRuntime.frameAngle === 'function' ? window.AargonFxRuntime.frameAngle(player.frameY || 0) : 0,
+            dir: player.frameY || 0,
+            fallbackWeaponId: 'ar_pistol'
+        });
+    }
+    return true;
+};
 
 // Iniciar el bucle principal del motor
 window.update = update;

@@ -57,6 +57,13 @@ function sendMessage() {
             return; // Detenemos la ejecuciÃ³n
         }
 
+        const emoteText = text.toLowerCase();
+        if (emoteText === '/dance' || emoteText === '/emote' || emoteText === '/emote dance') {
+            if (typeof window.triggerPlayerEmote === 'function') window.triggerPlayerEmote('dance');
+            closeChat();
+            return;
+        }
+
         // --- COMANDO DE ADMIN: TELETRANSPORTE INSTANTÃNEO ---
         // Â¡EL FIX!: Ahora verifica si tienes el rol de admin
         if (text.startsWith('/tp ') && player.role === 'admin') {

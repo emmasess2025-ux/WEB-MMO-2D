@@ -62,6 +62,7 @@ joystickZone.addEventListener('touchend', (e) => {
 // --- RIGHT JOYSTICK (AIMING) LISTENERS ---
 aimZone.addEventListener('touchstart', (e) => {
     e.preventDefault(); e.stopPropagation();
+    window.isAiming = true;
     const vectors = processJoystick(e, aimZone, aimKnob, 35);
 
     // Only shoot if they push the stick far enough (creates a deadzone)
@@ -73,6 +74,7 @@ aimZone.addEventListener('touchstart', (e) => {
 
 aimZone.addEventListener('touchmove', (e) => {
     e.preventDefault(); e.stopPropagation();
+    window.isAiming = true;
     const vectors = processJoystick(e, aimZone, aimKnob, 35);
 
     if (Math.hypot(vectors.x, vectors.y) > 0.3) {
@@ -86,6 +88,7 @@ aimZone.addEventListener('touchmove', (e) => {
 aimZone.addEventListener('touchend', (e) => {
     e.preventDefault(); e.stopPropagation();
     aimKnob.style.transform = `translate(0px, 0px)`;
+    window.isAiming = false;
     isShooting = false;
 });
 

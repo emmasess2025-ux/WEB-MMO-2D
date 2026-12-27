@@ -44,6 +44,29 @@ window.AargonServer = {
 try { console.info('[AargonServer]', useLocalServer ? 'local' : 'render', wsUrl); } catch (e) { }
 
 var ws = window.ws = new WebSocket(wsUrl);
+
+// Apply FX library / weapon profiles sent by the server (init, login, fx_update).
+function applyFxServerData(data, preferEquipped) {
+    if (!data || typeof data !== 'object') return false;
+    var lib = data.fxLibrary;
+    var profiles = data.fxProfiles;
+    if (!Array.isArray(lib) && (!profiles || typeof profiles !== 'object')) return false;
+    var preferredWeapon = '';
+    if (preferEquipped && data) {
+        preferredWeapon = (data.player && data.player.equippedWeapon) || data.equippedWeapon || '';
+    }
+    try {
+        if (window.AargonFxRuntime && typeof window.AargonFxRuntime.setData === 'function') {
+            window.AargonFxRuntime.setData(Array.isArray(lib) ? lib : undefined, profiles || undefined);
+        }
+        if (window.AargonFxStudio && typeof window.AargonFxStudio.applyServerData === 'function') {
+            window.AargonFxStudio.applyServerData(lib, profiles, preferredWeapon);
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
 ws.binaryType = "arraybuffer"; // ⚡ THIS IS CRITICAL FOR MESSAGEPACK
 
 // --- BOOT DIAGNOSTICS (visible on phones without a console) ---
@@ -203,6 +226,7 @@ if (authMessage) {
 
 ws.onopen = () => {
     window.__aargonLoginSuccess = false;
+    window.__aargonAutoLoginPending = !!localStorage.getItem('gameToken');
     if (authMessage) {
         authMessage.style.color = 'white';
         authMessage.innerText = "Server connected! Please log in.";
@@ -347,6 +371,53 @@ function _applyWorldTiles(tiles) {
     floorDirty = true;
 }
 
+function playDeathFxFor(owner) {
+    if (!owner) return;
+    var wx = Number(owner.worldX);
+    var wy = Number(owner.worldY);
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) {
+        wx = Number(owner.targetX) || 0;
+        wy = Number(owner.targetY) || 0;
+    }
+    var rt = window.AargonFxRuntime;
+    var deathDir = (Number(owner.frameY) || 0);
+    if (rt && typeof rt.playInWorld === 'function') {
+        var weaponId = owner.equippedWeapon || 'none';
+        try {
+            rt.playInWorld(weaponId, 'death', wx, wy, {
+                dir: deathDir,
+                angle: typeof rt.frameAngle === 'function' ? rt.frameAngle(deathDir) : 0,
+                fallbackWeaponId: 'ar_pistol'
+            });
+        } catch (e) { }
+        var hasDeathEvents = false;
+        try {
+            hasDeathEvents = !!(typeof rt.resolveTimeline === 'function' &&
+                rt.resolveTimeline(weaponId, 'death', { fallbackWeaponId: 'ar_pistol' }).length);
+        } catch (e) { hasDeathEvents = false; }
+        if (!hasDeathEvents && typeof rt.spawnShared === 'function') {
+            try {
+                var deathFeet = (typeof rt.resolveAnchor === 'function')
+                    ? rt.resolveAnchor(weaponId, 'feet', { dir: deathDir, fallbackWeaponId: 'ar_pistol' })
+                    : { x: 0, y: 0 };
+                rt.spawnShared('footstep_dust', wx + (Number(deathFeet.x) || 0), wy + (Number(deathFeet.y) || 0), {
+                    weaponId: weaponId,
+                    angle: typeof rt.frameAngle === 'function' ? rt.frameAngle(deathDir) : 0
+                });
+            } catch (e) { }
+        }
+        return;
+    }
+    // Legacy fallback only when FX runtime is unavailable.
+    try {
+        let n = 0;
+        if (typeof DustBurstFromPlayer === 'function') {
+            n = DustBurstFromPlayer(wx, wy - 10, owner.__dustSnap) || 0;
+        }
+        if (!n && typeof DustBurst === 'function') DustBurst(wx, wy - 10);
+    } catch (e) { }
+}
+
 ws.onmessage = (event) => {
     const data = MessagePack.decode(new Uint8Array(event.data));
     
@@ -435,6 +506,7 @@ ws.onmessage = (event) => {
 
     // --- NEW: AUTHENTICATION RESPONSES ---
     if (data.type === 'auth_error') {
+        window.__aargonAutoLoginPending = false;
         authMessage.style.color = '#ff6b6b'; // Red
         authMessage.innerText = data.message;
     } // --- RECIBIR RESPUESTA DE LA TIENDA ---
@@ -1409,11 +1481,12 @@ ws.onmessage = (event) => {
         if (data.type === 'init') {
         initReceived = true;
         window.__aargonInitReceived = true;
+        applyFxServerData(data, true);
         hideBootDiag();
         // If login_success already arrived on this socket, an init flagged as
         // guest is the stale pre-auth snapshot: don't let it roll back account
         // position, hotbar or equipment to spawn/defaults.
-        const ignoreGuestState = !!(window.__aargonLoginSuccess && data.isGuest);
+        const ignoreGuestState = !!(data.isGuest && (window.__aargonLoginSuccess || window.__aargonAutoLoginPending));
         // 🚨 ACTUALIZA EL BOTÓN TAN PRONTO COMO ENTRA EL JUGADOR
         updateSquadChatButton();
         if(authOverlay) authOverlay.style.pointerEvents = 'none';
@@ -2065,8 +2138,18 @@ ws.onmessage = (event) => {
         // ⚡ LAG COMPENSATION: avanzar la bala los ms que tardó en llegar
         const bulletLag = data.t ? Math.max(0, Math.min(Date.now() - data.t, 150)) : 0;
         spawnProjectile(spawnX, spawnY, data.angle, data.id, data.weaponId, bulletLag);
-        if (typeof triggerMuzzleFlash === 'function') {
-            triggerMuzzleFlash(spawnX, spawnY, data.angle, wStats && wStats.color ? wStats.color : "#f1c40f");
+        // FX origin: the packet carries the authoritative muzzle point; convert it back
+        // to the shooter's player origin so per-weapon FX anchors can resolve.
+        var fxShootDir = (data.frameY !== undefined && data.frameY !== null)
+            ? (Number(data.frameY) || 0)
+            : (otherPlayers[data.id] ? (Number(otherPlayers[data.id].frameY) || 0) : 2);
+        var fxShootTip = (window.AargonFxRuntime && typeof window.AargonFxRuntime.resolveAnchor === 'function')
+            ? window.AargonFxRuntime.resolveAnchor(data.weaponId, 'weaponTip', { dir: fxShootDir, ignoreCustom: true })
+            : { x: 0, y: 0 };
+        var fxShootX = (Number(data.x) || 0) - (Number(fxShootTip.x) || 0);
+        var fxShootY = (Number(data.y) || 0) - (Number(fxShootTip.y) || 0);
+        if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+            window.AargonFxRuntime.playInWorld(data.weaponId, 'shoot', fxShootX, fxShootY, { angle: data.angle, dir: fxShootDir });
         }
 
         // 🔊 Play the sound!
@@ -2107,6 +2190,17 @@ ws.onmessage = (event) => {
         });
 
         // 🔊 THE FIX: Trigger the sound!
+        var fxShotDir = (data.frameY !== undefined && data.frameY !== null)
+            ? (Number(data.frameY) || 0)
+            : (otherPlayers[data.id] ? (Number(otherPlayers[data.id].frameY) || 0) : 2);
+        var fxShotTip = (window.AargonFxRuntime && typeof window.AargonFxRuntime.resolveAnchor === 'function')
+            ? window.AargonFxRuntime.resolveAnchor(data.weaponId, 'weaponTip', { dir: fxShotDir, ignoreCustom: true })
+            : { x: 0, y: 0 };
+        var fxShotX = (Number(data.x) || 0) - (Number(fxShotTip.x) || 0);
+        var fxShotY = (Number(data.y) || 0) - (Number(fxShotTip.y) || 0);
+        if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+            window.AargonFxRuntime.playInWorld(data.weaponId, 'shoot', fxShotX, fxShotY, { angle: avgAngle, dir: fxShotDir });
+        }
         const isMe = (data.id === myId);
         playItemSound(data.weaponId, 'use', isMe ? 0.8 : 0.3);
     }// --- VER QUE OTROS DAN ESPADAZOS ---
@@ -2114,6 +2208,11 @@ ws.onmessage = (event) => {
         if (otherPlayers[data.id]) {
             otherPlayers[data.id].isSwinging = true;
             otherPlayers[data.id].swingStartTime = Date.now();
+        }
+        if (otherPlayers[data.id] && window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+            var swEnemy = otherPlayers[data.id];
+            var swAng = window.AargonFxRuntime.frameAngle(swEnemy.frameY || 0);
+            window.AargonFxRuntime.playInWorld(data.weaponId, 'melee', (swEnemy.worldX || swEnemy.targetX || 0) + Math.cos(swAng) * 14, (swEnemy.worldY || swEnemy.targetY || 0) + Math.sin(swAng) * 14, { angle: swAng, dir: swEnemy.frameY || 0, fallbackWeaponId: 'ar_pistol' });
         }
 
         // 🔊 THE FIX: Escuchar los espadazos de otros jugadores
@@ -2125,20 +2224,49 @@ ws.onmessage = (event) => {
     // =======================================================================
     else if (data.type === 'play_effect') {
             console.log('[FX] play_effect', data.effectType, data.x, data.y, 'count=' + data.count);
-            if (data.effectType === 'spark' && typeof spawnSpark === 'function') {
-                spawnSpark(data.x, data.y, 15, data.color || '#fff');
-            } else if (data.effectType === 'dust' && typeof DustBurst === 'function') {
-                // Primitiva UGC: polvo parametrizable (color/count/life/mode/height/width)
-                try {
-                    DustBurst(data.x, data.y, {
-                        colors: data.color || undefined,
-                        count: data.count || undefined,
-                        life: data.life || undefined,
-                        mode: data.mode || undefined,
-                        height: data.height || undefined,
-                        width: data.width || undefined
-                    });
-                } catch (e) {}
+            if (data.effectType === 'spark') {
+                var rtSpark = window.AargonFxRuntime;
+                if (rtSpark && typeof rtSpark.spawnShared === 'function') {
+                    var sparkOverrides = {};
+                    if (data.color) sparkOverrides.color = String(data.color);
+                    var sparkCount = Number(data.count);
+                    if (Number.isFinite(sparkCount) && sparkCount > 0) sparkOverrides.burst = Math.max(1, Math.min(60, Math.round(sparkCount)));
+                    var sparkLife = Number(data.life);
+                    if (Number.isFinite(sparkLife) && sparkLife > 0) {
+                        var sparkSec = Math.max(0.08, Math.min(5, sparkLife / 60));
+                        sparkOverrides.life = (sparkSec * 0.5).toFixed(2) + ' \u2192 ' + sparkSec.toFixed(2);
+                    }
+                    rtSpark.spawnShared('hit_spark_small', data.x, data.y, { angle: Math.random() * Math.PI * 2 }, sparkOverrides);
+                } else if (typeof spawnSpark === 'function') {
+                    spawnSpark(data.x, data.y, 15, data.color || '#fff');
+                }
+            } else if (data.effectType === 'dust') {
+                var rtDust = window.AargonFxRuntime;
+                var useLegacyRainDust = data.mode === 'rain' && typeof DustBurst === 'function';
+                if (rtDust && typeof rtDust.spawnShared === 'function' && !useLegacyRainDust) {
+                    var dustOverrides = {};
+                    if (data.color) dustOverrides.color = String(data.color);
+                    var dustCount = Number(data.count);
+                    if (Number.isFinite(dustCount) && dustCount > 0) dustOverrides.burst = Math.max(1, Math.min(60, Math.round(dustCount)));
+                    var dustLife = Number(data.life);
+                    if (Number.isFinite(dustLife) && dustLife > 0) {
+                        var dustSec = Math.max(0.1, Math.min(10, dustLife / 60));
+                        dustOverrides.life = (dustSec * 0.6).toFixed(2) + ' \u2192 ' + dustSec.toFixed(2);
+                    }
+                    rtDust.spawnShared('footstep_dust', data.x, data.y, { weaponId: 'none' }, dustOverrides);
+                } else if (typeof DustBurst === 'function') {
+                    // UGC dust rain (width/height/floor landing) keeps the specialized primitive.
+                    try {
+                        DustBurst(data.x, data.y, {
+                            colors: data.color || undefined,
+                            count: data.count || undefined,
+                            life: data.life || undefined,
+                            mode: data.mode || undefined,
+                            height: data.height || undefined,
+                            width: data.width || undefined
+                        });
+                    } catch (e) {}
+                }
             }
         } else if (data.type === 'play_sound') {
             // UGC: soundId puede ser URL completa (.mp3/.wav/.ogg), ruta audio/*,
@@ -2166,6 +2294,9 @@ ws.onmessage = (event) => {
             if (data.damageDealt > 0) {
                 player.lastHitTime = Date.now();
                 spawnDamageText(player.worldX, player.worldY, data.damageDealt, false);
+                if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                    window.AargonFxRuntime.playInWorld(player.equippedWeapon, 'hit', player.worldX || 0, player.worldY || 0, { dir: player.frameY || 0, angle: typeof window.AargonFxRuntime.frameAngle === 'function' ? window.AargonFxRuntime.frameAngle(player.frameY || 0) : 0, fallbackWeaponId: 'ar_pistol' });
+                }
 
                 // Efecto de Pantalla Roja (Sangre)
                 const overlay = document.getElementById('damage-overlay');
@@ -2181,16 +2312,11 @@ ws.onmessage = (event) => {
                 if (typeof wakeUpIsland === 'function') wakeUpIsland(2000);
             }
 
-            // DUST 1:1: pixeles reales del sprite; fallback a paleta si no hay snapshot
+            // FX Studio death clip drives the death effect; empty clips fall
+            // back to the shared Footstep Dust preset (still runtime-owned).
             if (data.isDead && !player.__dustDead) {
                 player.__dustDead = true;
-                try {
-                    let n = 0;
-                    if (typeof DustBurstFromPlayer === 'function') {
-                        n = DustBurstFromPlayer(player.worldX, player.worldY - 10, player.__dustSnap) || 0;
-                    }
-                    if (!n && typeof DustBurst === 'function') DustBurst(player.worldX, player.worldY - 10);
-                } catch (e) {}
+                playDeathFxFor(player);
             } else if (!data.isDead) {
                 player.__dustDead = false;
             }
@@ -2217,16 +2343,10 @@ ws.onmessage = (event) => {
             enemy.hp = data.newHp;
             enemy.health = data.newHp; // 🛑 EL FIX: Sincroniza la barra de vida del enemigo
             enemy.isDead = data.isDead;
-            // DUST 1:1 enemigo: pixeles reales; fallback a paleta
+            // FX Studio death clip / shared dust on enemy death.
             if (data.isDead && !enemy.__dustDead) {
                 enemy.__dustDead = true;
-                try {
-                    let n = 0;
-                    if (typeof DustBurstFromPlayer === 'function') {
-                        n = DustBurstFromPlayer(enemy.worldX || enemy.targetX || 0, (enemy.worldY || enemy.targetY || 0) - 10, enemy.__dustSnap) || 0;
-                    }
-                    if (!n && typeof DustBurst === 'function') DustBurst(enemy.worldX || enemy.targetX || 0, (enemy.worldY || enemy.targetY || 0) - 10);
-                } catch (e) {}
+                playDeathFxFor(enemy);
             } else if (!data.isDead) {
                 enemy.__dustDead = false;
             }
@@ -2237,6 +2357,9 @@ ws.onmessage = (event) => {
             if (data.damageDealt > 0) {
                 enemy.lastHitTime = Date.now();
                 spawnDamageText(enemy.worldX, enemy.worldY, data.damageDealt, false);
+                if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                    window.AargonFxRuntime.playInWorld(enemy.equippedWeapon || player.equippedWeapon, 'hit', enemy.worldX || 0, enemy.worldY || 0, { dir: enemy.frameY || 0, angle: typeof window.AargonFxRuntime.frameAngle === 'function' ? window.AargonFxRuntime.frameAngle(enemy.frameY || 0) : 0, fallbackWeaponId: 'ar_pistol' });
+                }
             } else if (data.damageDealt < 0) {
                 spawnDamageText(enemy.worldX, enemy.worldY, data.damageDealt, true);
             }
@@ -2321,6 +2444,7 @@ ws.onmessage = (event) => {
             op.isMoving = data.player.isMoving;
             op.isSitting = data.player.isSitting;
             op.isSwimming = data.player.isSwimming;
+            if (data.player.emote !== undefined) op.emote = data.player.emote || '';
             if (data.player.underBridges !== undefined) op.underBridges = data.player.underBridges;
 
             // Identity & Account
@@ -2364,6 +2488,26 @@ ws.onmessage = (event) => {
             }
             op.isTyping = data.player.isTyping;
         }
+    } else if (data.type === 'player_reload') {
+        if (otherPlayers[data.id]) {
+            var rlEnemy = otherPlayers[data.id];
+            rlEnemy.isReloading = false;
+            if (window.AargonFxRuntime && typeof window.AargonFxRuntime.playInWorld === 'function') {
+                var rlAng = window.AargonFxRuntime.frameAngle(rlEnemy.frameY || 0);
+                window.AargonFxRuntime.playInWorld(data.weaponId, 'reload', rlEnemy.worldX || 0, rlEnemy.worldY || 0, { angle: rlAng, dir: rlEnemy.frameY || 0, fallbackWeaponId: 'ar_pistol' });
+            }
+            try { if (typeof playItemSound === 'function') playItemSound(data.weaponId, 'reload', 0.25); } catch (e) {}
+        }
+    } else if (data.type === 'fx_update') {
+        applyFxServerData(data);
+    } else if (data.type === 'fx_saved') {
+        if (window.AargonFxStudio && typeof window.AargonFxStudio.onServerSaved === 'function') {
+            try { window.AargonFxStudio.onServerSaved(data); } catch (e) {}
+        }
+    } else if (data.type === 'fx_error') {
+        if (window.AargonFxStudio && typeof window.AargonFxStudio.onServerError === 'function') {
+            try { window.AargonFxStudio.onServerError(data); } catch (e) {}
+        }
     } else if (data.type === 'bridge_under') {
         if (otherPlayers[data.id]) {
             otherPlayers[data.id].underBridges = Array.isArray(data.zones) ? data.zones.slice() : [];
@@ -2383,12 +2527,17 @@ ws.onmessage = (event) => {
         }
     } else if (data.type === 'login_success') {
         window.__aargonLoginSuccess = true;
+        window.__aargonAutoLoginPending = false;
+        applyFxServerData(data, true);
         // SLEDGEHAMMER HIDE THE LOGIN SCREEN
         authOverlay.style.display = 'none';
         if(authOverlay) authOverlay.style.opacity = '0';
         if(authOverlay) authOverlay.style.pointerEvents = 'none';
-        // 👇 NUEVO: Aterrizar el dron tras loguearse 👇
-        isCinematicLoading = false;
+        // The live loading intro owns the cinematic camera until Play is pressed.
+        // Logging in during boot must not snap the camera back to the player.
+        if (!(window.AargonLoadingIntro && typeof window.AargonLoadingIntro.isActive === 'function' && window.AargonLoadingIntro.isActive())) {
+            isCinematicLoading = false;
+        }
 
         // Si player.squad existe (no es null), muestra el botón como 'flex', si no, 'none'
         if (document.getElementById('island-squad-chat-btn')) {

@@ -421,6 +421,9 @@ function renderInventory() {
 
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(MessagePack.encode({ type: 'update_hotbar', slotIndex: equippingSlotIndex, weaponId: "none" }));
+            if (player.activeSlot === equippingSlotIndex) {
+                ws.send(MessagePack.encode({ type: 'equip_weapon', weaponId: player.equippedWeapon || 'none' }));
+            }
         }
     };
 
@@ -909,6 +912,9 @@ if (btnEquipItem) {
                 slotIndex: equippingSlotIndex,
                 weaponId: currentInspectingItemId
             }));
+            if (player.activeSlot === equippingSlotIndex) {
+                ws.send(MessagePack.encode({ type: 'equip_weapon', weaponId: currentInspectingItemId }));
+            }
 
             // 4. Cerrar ambos menús (El inspector flotante y la cuadrícula grande)
             const modal = document.getElementById('item-detail-modal');

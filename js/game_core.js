@@ -350,7 +350,6 @@ let mapWaitSince = 0;
 
 function animateLoadingBar() {
     if (isVisualDone) return;
-    const fill = document.getElementById('loading-bar-fill');
     const targetPct = (totalAssetsToLoad > 0) ? ((assetsLoaded / totalAssetsToLoad) * 100) : 0;
 
     visualProgress += (targetPct - visualProgress) * 0.08;
@@ -358,9 +357,18 @@ function animateLoadingBar() {
     if (visualProgress > targetPct && targetPct < 100) visualProgress = targetPct;
     if (visualProgress >= 99.5 && targetPct === 100) visualProgress = 100;
 
-    if (fill) fill.style.width = visualProgress + '%';
-
     const mapReady = (!window.mapStreamExpected) || window.mapStreamDone;
+    const introUi = window.AargonLoadingIntro;
+    const pendingMap = (visualProgress >= 100 && targetPct === 100 && !mapReady);
+    const shownProgress = pendingMap ? Math.min(visualProgress, 99) : visualProgress;
+    if (introUi && typeof introUi.setProgress === 'function') introUi.setProgress(shownProgress);
+    else {
+        const iconsFallback = document.getElementById('loading-icons');
+        const pctFallback = document.getElementById('loading-progress-pct');
+        if (pctFallback) pctFallback.textContent = Math.round(shownProgress) + '%';
+        if (iconsFallback) iconsFallback.setAttribute('aria-valuenow', String(Math.round(shownProgress)));
+    }
+
     if (visualProgress >= 100 && targetPct === 100) {
         const txt = document.getElementById('loading-text');
         if (!mapReady) {
@@ -372,6 +380,7 @@ function animateLoadingBar() {
             }
         }
         isVisualDone = true;
+        if (introUi && typeof introUi.setProgress === 'function') introUi.setProgress(100);
         if (txt) txt.innerText = (typeof t === 'function' ? t('loading.ready') : '¡Mundo Listo!');
 
         const isGuideDoneNow = () => {
@@ -380,9 +389,7 @@ function animateLoadingBar() {
 
         const enterGame = () => {
             const screen = document.getElementById('loading-screen');
-            if (screen) screen.style.opacity = '0';
-            setTimeout(() => {
-                if (screen) screen.style.display = 'none';
+            const handOffToGame = () => {
                 isCinematicLoading = false;
                 floorDirty = false;
                 if (typeof authOverlay !== 'undefined' && authOverlay) {
@@ -390,6 +397,8 @@ function animateLoadingBar() {
                     authOverlay.style.opacity = '0';
                     authOverlay.style.pointerEvents = 'none';
                 }
+            };
+            const startGuideIfNeeded = () => {
                 // 🎬 1s después de entrar, arranca la cinemática de guía (solo si no la completó)
                 if (!isGuideDoneNow()) {
                     setTimeout(() => {
@@ -398,6 +407,22 @@ function animateLoadingBar() {
                         if (typeof window.startGuideCinematic === 'function') window.startGuideCinematic();
                     }, 1000);
                 }
+            };
+            const intro = window.AargonLoadingIntro;
+            if (intro && typeof intro.startExit === 'function' && typeof intro.isActive === 'function' && intro.isActive()) {
+                // GTA-style hand-off: fade to black, snap camera to player while hidden, reveal the live game.
+                intro.startExit(handOffToGame, () => {
+                    handOffToGame();
+                    startGuideIfNeeded();
+                });
+                return;
+            }
+            if (screen) screen.style.opacity = '0';
+            setTimeout(() => {
+                if (screen) screen.style.display = 'none';
+                document.body.classList.remove('loading-active');
+                handOffToGame();
+                startGuideIfNeeded();
             }, 800);
         };
 
@@ -413,9 +438,11 @@ function animateLoadingBar() {
         };
 
         if (playWrap && playBtn) {
-            playWrap.style.maxHeight = '220px';
-            playWrap.style.opacity = '1';
-            playBtn.style.transform = 'translateY(0) scale(1)';
+            const loadingScreenEl = document.getElementById('loading-screen');
+            if (loadingScreenEl) loadingScreenEl.classList.add('loading-ready');
+            if (window.AargonLoadingIntro && typeof window.AargonLoadingIntro.setReady === 'function') {
+                try { window.AargonLoadingIntro.setReady(true); } catch (e) { }
+            }
             playBtn.onclick = () => {
                 // Si el guide ya terminó -> entra directo. Si no -> pide idioma y luego arranca el guide.
                 if (isGuideDoneNow() || !langChoice) { enterGame(); return; }
