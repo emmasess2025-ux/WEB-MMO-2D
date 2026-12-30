@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aargon GFX Preview — Gani / Player Viewer</title>
+    <meta name="description" content="Fast standalone Gani viewer: upload player part PNGs and preview them with the same frame math, anchors and animations the Aargon game engine uses.">
+    <link rel="stylesheet" href="css/fonts.css?v=2">
+    <link rel="stylesheet" href="css/gfxpreview.css?v=1">
+</head>
+<body>
+    <header class="gfx-topbar">
+        <div class="gfx-brand">Aargon <b>GFX Preview</b><span>Gani / Player viewer</span></div>
+        <div id="data-source" class="gfx-source">Loading data…</div>
+        <div class="gfx-top-actions">
+            <button id="reload-data-btn" class="gfx-btn" type="button" title="Reload skeleton anchors and weapon data from the server">↻ Data</button>
+            <button id="reset-btn" class="gfx-btn" type="button" title="Restore default parts and controls (uploads stay in the list)">Reset</button>
+            <button id="upload-btn" class="gfx-btn primary" type="button" title="Pick one or several PNG parts at once">＋ Upload PNGs</button>
+            <input id="file-input" type="file" accept="image/png,.png" multiple hidden>
+        </div>
+    </header>
+
+    <main class="gfx-layout">
+        <aside class="gfx-left">
+            <section class="panel">
+                <h2 class="panel-title">Uploaded parts <button id="clear-uploads-btn" class="gfx-btn ghost" type="button">Clear all</button></h2>
+                <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload PNG parts">
+                    <strong>Choose files</strong> or drop PNGs here<br>
+                    <small>Multi-select supported · part type is auto-detected by image size</small>
+                </div>
+                <div id="file-list" class="file-list">
+                    <div class="file-empty">No files uploaded yet. Upload a head, hat, body, weapon, mount or companion sheet to preview it over the default character.</div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2 class="panel-title">Auto-detection templates</h2>
+                <ul class="template-list">
+                    <li><code>48×256</code><span>Head or Hat sheet — 1 column, 4 direction rows (48×64 each). Ambiguous: resolved by filename or assigned manually.</span></li>
+                    <li><code>384×1152</code><span>Body sheet — 8 frames wide (48×64), directions + states in rows.</span></li>
+                    <li><code>96×256</code><span>Weapon sheet — 48×64 held frames on the left, 16×16 accessory/hand tiles in the rest.</span></li>
+                    <li><code>384×384</code><span>Mount sheet — 4×4 grid of 96×96 frames.</span></li>
+                    <li><code>128×128</code><span>Companion sheet — 32×32 frames, 4 direction rows.</span></li>
+                </ul>
+            </section>
+        </aside>
+
+        <section class="gfx-center">
+            <div class="stage-wrap">
+                <div id="stage" class="stage">
+                    <canvas id="preview-canvas"></canvas>
+                    <div class="stage-info"><div id="frame-label">Frame: 1/1</div><div id="zoom-label">Zoom: 3x</div></div>
+                    <div id="stage-badge" class="stage-badge">Armed Idle · Down</div>
+                </div>
+            </div>
+
+            <div class="controls-bar">
+                <label class="control-field"><span>Animation</span>
+                    <select id="anim-select" class="gfx-select">
+                        <option value="idle_armed" selected>Armed Idle</option>
+                        <option value="idle">Idle</option>
+                        <option value="walk_armed">Armed Walk</option>
+                        <option value="walk_unarmed">Unarmed Walk</option>
+                        <option value="reload">Reload</option>
+                        <option value="shoot">Shoot</option>
+                        <option value="sit">Sit</option>
+                        <option value="swing">Melee Swing</option>
+                    </select>
+                </label>
+                <label class="control-field"><span>Direction</span>
+                    <select id="dir-select" class="gfx-select">
+                        <option value="0" selected>Down</option>
+                        <option value="1">Left</option>
+                        <option value="2">Right</option>
+                        <option value="3">Up</option>
+                    </select>
+                </label>
+                <label class="control-field"><span>Zoom</span>
+                    <select id="zoom-select" class="gfx-select">
+                        <option value="1">1x</option>
+                        <option value="2">2x</option>
+                        <option value="3" selected>3x</option>
+                        <option value="4">4x</option>
+                        <option value="6">6x</option>
+                    </select>
+                </label>
+                <span id="mount-note" class="mount-note" style="display:none;">Mount active → sitting pose</span>
+            </div>
+
+            <div class="playback-bar">
+                <div class="transport">
+                    <button id="prev-frame" class="gfx-btn icon-btn" type="button" title="Previous frame">◀</button>
+                    <button id="play-btn" class="gfx-btn" type="button" title="Play / pause">⏸ Pause</button>
+                    <button id="next-frame" class="gfx-btn icon-btn" type="button" title="Next frame">▶</button>
+                </div>
+                <input id="frame-slider" class="frame-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Frame">
+                <label class="control-field"><span>Speed</span>
+                    <select id="speed-select" class="gfx-select">
+                        <option value="0.5">0.5x</option>
+                        <option value="1" selected>1x</option>
+                        <option value="2">2x</option>
+                    </select>
+                </label>
+                <div class="bg-swatches" title="Canvas background">
+                    <button class="bg-swatch active" data-bg="green" type="button" title="Green matte"></button>
+                    <button class="bg-swatch" data-bg="gray" type="button" title="Gray matte"></button>
+                    <button class="bg-swatch" data-bg="checker" type="button" title="Checker"></button>
+                    <button class="bg-swatch" data-bg="dark" type="button" title="Dark"></button>
+                </div>
+                <label class="check-inline"><input id="guides-toggle" type="checkbox" checked> Guides</label>
+            </div>
+        </section>
+
+        <aside class="gfx-right">
+            <section class="panel">
+                <h2 class="panel-title">Character parts <small>tick to show · pick source</small></h2>
+                <div id="parts-list"></div>
+                <div class="pose-row">
+                    <label for="pose-select">Weapon pose</label>
+                    <select id="pose-select" class="gfx-select"></select>
+                </div>
+            </section>
+
+            <section class="panel status-panel">
+                <h2 class="panel-title">Status</h2>
+                <div id="status-log"></div>
+            </section>
+        </aside>
+    </main>
+
+    <footer class="gfx-footer">
+        Uses the same frame layout, skeleton anchors (<code>SKELETON_DATA.anchors</code>), weapon <code>dirStats</code>, wobble and clip rules as the game engine · <code>gfxpreview.html</code>
+    </footer>
+
+    <script src="js/gfx_preview_data.js?v=1"></script>
+    <script src="js/gfx_preview.js?v=1"></script>
+</body>
+</html>
