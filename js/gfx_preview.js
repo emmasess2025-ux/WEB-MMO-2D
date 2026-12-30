@@ -11,8 +11,8 @@
     // Constants
     // ---------------------------------------------------------
     const PART_LABELS = {
-        head: 'Head', hat: 'Hat', accessory: 'Accessory', body: 'Body',
-        shield: 'Shield', weapon: 'Weapon', mount: 'Mount', companion: 'Companion'
+        head: 'Head', hat: 'Hat', body: 'Body',
+        weapon: 'Weapon', mount: 'Mount', companion: 'Companion'
     };
     const SOURCE_ROWS = ['head', 'hat', 'body', 'weapon', 'mount', 'companion'];
     const UPLOAD_TYPES = ['head', 'hat', 'body', 'weapon', 'mount', 'companion'];
@@ -25,9 +25,15 @@
         companion: { kind: 'none' }
     };
     const DEFAULT_VISIBLE = {
-        head: true, hat: true, accessory: true, body: true,
-        shield: false, weapon: true, mount: true, companion: true
+        head: true, hat: true, body: true,
+        weapon: true, mount: true, companion: true
     };
+
+    // The gun is only held by armed clips (and the melee swing); unarmed clips
+    // (idle, walk_unarmed) and the sitting pose never show the weapon in game.
+    function clipShowsWeapon(animName) {
+        return !(animName === 'idle' || animName === 'walk_unarmed' || animName === 'sit');
+    }
     const DIR_LABELS = ['Down', 'Left', 'Right', 'Up'];
     const ANIM_LABELS = {
         idle: 'Idle', idle_armed: 'Armed Idle', walk_armed: 'Armed Walk',
@@ -387,7 +393,9 @@
         upload.type = type;
         if (autoSelect !== false) {
             sources[type] = { kind: 'upload', uid: upload.uid };
-            visible[type] = true;
+            // Uploading a weapon while an unarmed clip is selected keeps the gun
+            // hidden (it auto-shows again as soon as an armed clip is chosen).
+            visible[type] = (type === 'weapon') ? clipShowsWeapon(state.anim) : true;
             if (type === 'weapon' && !weaponsDB[weaponPoseId]) {
                 const ids = Object.keys(weaponsDB);
                 weaponPoseId = ids.length ? ids[0] : '';
@@ -520,7 +528,7 @@
             name.title = upload.name + ' · ' + upload.w + '×' + upload.h + 'px';
             const rm = document.createElement('button');
             rm.type = 'button';
-            rm.className = 'gfx-btn ghost';
+            rm.className = 'gfx-btn ghost danger file-remove';
             rm.textContent = '✕';
             rm.title = 'Remove file';
             rm.addEventListener('click', function () { removeUpload(upload); });
@@ -577,74 +585,57 @@
     function renderParts() {
         if (!partsListEl) return;
         partsListEl.innerHTML = '';
-        const rows = [
-            { key: 'head', kind: 'source' },
-            { key: 'hat', kind: 'source' },
-            { key: 'accessory', kind: 'flag' },
-            { key: 'body', kind: 'source' },
-            { key: 'shield', kind: 'flag' },
-            { key: 'weapon', kind: 'source' },
-            { key: 'mount', kind: 'source' },
-            { key: 'companion', kind: 'source' }
-        ];
-        rows.forEach(function (row) {
+        SOURCE_ROWS.forEach(function (key) {
             const div = document.createElement('div');
             div.className = 'part-row';
             const cb = document.createElement('input');
             cb.type = 'checkbox';
-            cb.id = 'part-chk-' + row.key;
-            cb.checked = !!visible[row.key];
+            cb.id = 'part-chk-' + key;
+            cb.checked = !!visible[key];
             cb.addEventListener('change', function () {
-                visible[row.key] = cb.checked;
+                visible[key] = cb.checked;
             });
             const lbl = document.createElement('label');
             lbl.htmlFor = cb.id;
-            lbl.textContent = PART_LABELS[row.key];
+            lbl.textContent = PART_LABELS[key];
             div.appendChild(cb);
             div.appendChild(lbl);
 
-            if (row.kind === 'source') {
-                const sel = document.createElement('select');
-                sel.className = 'gfx-select';
-                sel.id = 'part-src-' + row.key;
-                sel.appendChild(makeOption('none', '— None —'));
-                const builtins = builtinList(row.key);
-                if (builtins.length) {
-                    const og = document.createElement('optgroup');
-                    og.label = row.key === 'weapon' ? 'Game weapons' : 'Game items';
-                    builtins.forEach(function (it) {
-                        const label = (it.name || it.id) + (it.name && it.name !== it.id ? ' (' + it.id + ')' : '');
-                        og.appendChild(makeOption('b:' + it.id, label));
-                    });
-                    sel.appendChild(og);
-                }
-                const ups = uploads.filter(function (u) { return u.type === row.key; });
-                if (ups.length) {
-                    const og = document.createElement('optgroup');
-                    og.label = 'Uploaded';
-                    ups.forEach(function (u) {
-                        og.appendChild(makeOption('u:' + u.uid, u.name + ' (' + u.w + '×' + u.h + ')'));
-                    });
-                    sel.appendChild(og);
-                }
-                const cur = sources[row.key] || { kind: 'none' };
-                let val = 'none';
-                if (cur.kind === 'builtin') val = 'b:' + cur.id;
-                else if (cur.kind === 'upload') val = 'u:' + cur.uid;
-                const hasVal = Array.from(sel.options).some(function (o) { return o.value === val; });
-                if (!hasVal) {
-                    val = 'none';
-                    sources[row.key] = { kind: 'none' };
-                }
-                sel.value = val;
-                sel.addEventListener('change', function () { onSourceChange(row.key, sel.value); });
-                div.appendChild(sel);
-            } else {
-                const hint = document.createElement('span');
-                hint.className = 'part-hint';
-                hint.textContent = row.key === 'accessory' ? 'weapon sheet overlay' : 'cyan bubble ring';
-                div.appendChild(hint);
+            const sel = document.createElement('select');
+            sel.className = 'gfx-select';
+            sel.id = 'part-src-' + key;
+            sel.appendChild(makeOption('none', '— None —'));
+            const builtins = builtinList(key);
+            if (builtins.length) {
+                const og = document.createElement('optgroup');
+                og.label = key === 'weapon' ? 'Game weapons' : 'Game items';
+                builtins.forEach(function (it) {
+                    const label = (it.name || it.id) + (it.name && it.name !== it.id ? ' (' + it.id + ')' : '');
+                    og.appendChild(makeOption('b:' + it.id, label));
+                });
+                sel.appendChild(og);
             }
+            const ups = uploads.filter(function (u) { return u.type === key; });
+            if (ups.length) {
+                const og = document.createElement('optgroup');
+                og.label = 'Uploaded';
+                ups.forEach(function (u) {
+                    og.appendChild(makeOption('u:' + u.uid, u.name + ' (' + u.w + '×' + u.h + ')'));
+                });
+                sel.appendChild(og);
+            }
+            const cur = sources[key] || { kind: 'none' };
+            let val = 'none';
+            if (cur.kind === 'builtin') val = 'b:' + cur.id;
+            else if (cur.kind === 'upload') val = 'u:' + cur.uid;
+            const hasVal = Array.from(sel.options).some(function (o) { return o.value === val; });
+            if (!hasVal) {
+                val = 'none';
+                sources[key] = { kind: 'none' };
+            }
+            sel.value = val;
+            sel.addEventListener('change', function () { onSourceChange(key, sel.value); });
+            div.appendChild(sel);
             partsListEl.appendChild(div);
         });
 
@@ -1113,25 +1104,6 @@
             });
         }
 
-        // Accessory (weapon sheet overlay)
-        if (!info.mountActive && visible.accessory && weaponImg) {
-            const aX = Number(d.aX) || 0, aY = Number(d.aY) || 0;
-            const aRot = (Number(d.aRot) || 0) * Math.PI / 180;
-            const aZ = d.aZ !== undefined ? d.aZ : 1;
-            add(aZ ? 50 : 10, function () {
-                ctx.save();
-                ctx.translate(offsetX + aX, offsetY + aY);
-                ctx.rotate(aRot);
-                if (d.wTileX !== undefined && d.wTileX !== null) {
-                    const sx = Number(d.wTileX) * 16, sy = (Number(d.wTileY) || 0) * 16;
-                    ctx.drawImage(weaponImg, sx, sy, 16, 16, -8, -8, 16, 16);
-                } else {
-                    ctx.drawImage(weaponImg, 48, dir * 64, 48, 64, -24, -32, 48, 64);
-                }
-                ctx.restore();
-            });
-        }
-
         // Body
         if (bodyImg) {
             add(20, function () {
@@ -1184,24 +1156,6 @@
                     ctx.restore();
                 });
             }
-        }
-
-        // Shield bubble (pulsing ring like the in-game spawn shield)
-        if (visible.shield) {
-            add(60, function () {
-                const cycle = 2000;
-                const rem = cycle - (t % cycle);
-                const pulse = Math.abs(Math.sin(t / 150));
-                const alpha = (rem / cycle) * 0.55 * pulse;
-                const radius = fw / 2 + 4;
-                ctx.beginPath();
-                ctx.arc(drawX, drawY, radius, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(0,207,255,' + Math.max(0.02, alpha * 0.4).toFixed(3) + ')';
-                ctx.fill();
-                ctx.lineWidth = 2.5;
-                ctx.strokeStyle = 'rgba(0,207,255,' + Math.max(0.08, alpha).toFixed(3) + ')';
-                ctx.stroke();
-            });
         }
 
         items.sort(function (a, b) { return a.z - b.z || a.i - b.i; });
@@ -1322,6 +1276,12 @@
 
         if (animSelect) animSelect.addEventListener('change', function () {
             state.anim = animSelect.value;
+            // Unarmed clips (idle / walk_unarmed) and sit hide the gun; armed clips show it.
+            const wantWeapon = clipShowsWeapon(state.anim);
+            if (visible.weapon !== wantWeapon) {
+                visible.weapon = wantWeapon;
+                renderParts();
+            }
             resetAnimationClock();
         });
         if (dirSelect) dirSelect.addEventListener('change', function () {

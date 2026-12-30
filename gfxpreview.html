@@ -6,16 +6,25 @@
     <title>Aargon GFX Preview — Gani / Player Viewer</title>
     <meta name="description" content="Fast standalone Gani viewer: upload player part PNGs and preview them with the same frame math, anchors and animations the Aargon game engine uses.">
     <link rel="stylesheet" href="css/fonts.css?v=2">
-    <link rel="stylesheet" href="css/gfxpreview.css?v=1">
+    <link rel="stylesheet" href="css/gfxpreview.css?v=2">
 </head>
 <body>
     <header class="gfx-topbar">
         <div class="gfx-brand">Aargon <b>GFX Preview</b><span>Gani / Player viewer</span></div>
         <div id="data-source" class="gfx-source">Loading data…</div>
         <div class="gfx-top-actions">
-            <button id="reload-data-btn" class="gfx-btn" type="button" title="Reload skeleton anchors and weapon data from the server">↻ Data</button>
-            <button id="reset-btn" class="gfx-btn" type="button" title="Restore default parts and controls (uploads stay in the list)">Reset</button>
-            <button id="upload-btn" class="gfx-btn primary" type="button" title="Pick one or several PNG parts at once">＋ Upload PNGs</button>
+            <button id="reload-data-btn" class="gfx-btn" type="button" title="Reload skeleton anchors and weapon data from the server">
+                <svg class="ico ico-green" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                Data
+            </button>
+            <button id="reset-btn" class="gfx-btn" type="button" title="Restore default parts and controls (uploads stay in the list)">
+                <svg class="ico ico-red" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+                Reset
+            </button>
+            <button id="upload-btn" class="gfx-btn primary" type="button" title="Pick one or several PNG parts at once">
+                <svg class="ico ico-green" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Upload PNGs
+            </button>
             <input id="file-input" type="file" accept="image/png,.png" multiple hidden>
         </div>
     </header>
@@ -23,9 +32,14 @@
     <main class="gfx-layout">
         <aside class="gfx-left">
             <section class="panel">
-                <h2 class="panel-title">Uploaded parts <button id="clear-uploads-btn" class="gfx-btn ghost" type="button">Clear all</button></h2>
+                <h2 class="panel-title">Uploaded parts
+                    <button id="clear-uploads-btn" class="gfx-btn ghost danger" type="button" title="Remove every uploaded file">
+                        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+                        Clear all
+                    </button>
+                </h2>
                 <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload PNG parts">
-                    <strong>Choose files</strong> or drop PNGs here<br>
+                    <span class="dz-plus" aria-hidden="true">＋</span><strong>Choose files</strong> or drop PNGs here<br>
                     <small>Multi-select supported · part type is auto-detected by image size</small>
                 </div>
                 <div id="file-list" class="file-list">
@@ -38,7 +52,7 @@
                 <ul class="template-list">
                     <li><code>48×256</code><span>Head or Hat sheet — 1 column, 4 direction rows (48×64 each). Ambiguous: resolved by filename or assigned manually.</span></li>
                     <li><code>384×1152</code><span>Body sheet — 8 frames wide (48×64), directions + states in rows.</span></li>
-                    <li><code>96×256</code><span>Weapon sheet — 48×64 held frames on the left, 16×16 accessory/hand tiles in the rest.</span></li>
+                    <li><code>96×256</code><span>Weapon sheet — 48×64 held frames on the left, 16×16 hand/detail tiles in the rest.</span></li>
                     <li><code>384×384</code><span>Mount sheet — 4×4 grid of 96×96 frames.</span></li>
                     <li><code>128×128</code><span>Companion sheet — 32×32 frames, 4 direction rows.</span></li>
                 </ul>
@@ -113,7 +127,7 @@
 
         <aside class="gfx-right">
             <section class="panel">
-                <h2 class="panel-title">Character parts <small>tick to show · pick source</small></h2>
+                <h2 class="panel-title">Character parts <small>show · source</small></h2>
                 <div id="parts-list"></div>
                 <div class="pose-row">
                     <label for="pose-select">Weapon pose</label>
@@ -133,6 +147,6 @@
     </footer>
 
     <script src="js/gfx_preview_data.js?v=1"></script>
-    <script src="js/gfx_preview.js?v=1"></script>
+    <script src="js/gfx_preview.js?v=2"></script>
 </body>
 </html>
