@@ -83,12 +83,13 @@
     const fileListEl = $('file-list');
     const partsListEl = $('parts-list');
     const poseSelectEl = $('pose-select');
-    const statusLogEl = $('status-log');
     const animSelect = $('anim-select');
     const dirSelect = $('dir-select');
     const zoomSelect = $('zoom-select');
     const speedSelect = $('speed-select');
     const playBtn = $('play-btn');
+    const playIconEl = $('play-icon');
+    const playLabelEl = $('play-label');
     const prevBtn = $('prev-frame');
     const nextBtn = $('next-frame');
     const frameSlider = $('frame-slider');
@@ -125,7 +126,11 @@
 
     const view = { w: 0, h: 0, dpr: 1 };
     const imageCache = new Map(); // url -> { img, state: 'loading' | 'ok' | 'err' }
-    const statusLines = [];
+    const ICON_SQUARE = {
+        green: 'items/icons/green_square.png',
+        red: 'items/icons/red_square.png',
+        yellow: 'items/icons/yellow_square.png'
+    };
 
     // ---------------------------------------------------------
     // Small utils
@@ -140,18 +145,8 @@
         if (el && el.textContent !== text) el.textContent = text;
     }
 
-    function pushStatus(text, kind) {
-        statusLines.push({ text: String(text || ''), kind: kind || '' });
-        while (statusLines.length > 9) statusLines.shift();
-        if (!statusLogEl) return;
-        statusLogEl.innerHTML = '';
-        statusLines.forEach(function (line) {
-            const p = document.createElement('p');
-            p.className = 'status-line' + (line.kind ? ' ' + line.kind : '');
-            p.textContent = line.text;
-            statusLogEl.appendChild(p);
-        });
-    }
+    // No on-screen status log (kept as a no-op hook for internal notices).
+    function pushStatus() { }
 
     // ---------------------------------------------------------
     // Data loading (live server endpoint -> embedded snapshot fallback)
@@ -266,15 +261,15 @@
         const when = dataInfo.generatedAt ? new Date(dataInfo.generatedAt).toLocaleString() : '';
         if (dataInfo.source === 'live') {
             sourceBadgeEl.className = 'gfx-source live';
-            sourceBadgeEl.textContent = '● Live data · ' + (dataInfo.detail || 'server');
+            sourceBadgeEl.textContent = 'Live data';
             sourceBadgeEl.title = 'Skeleton anchors + weapon dirStats loaded from /api/gfx-preview-data' + (when ? ' · ' + when : '');
         } else if (dataInfo.source === 'snapshot') {
             sourceBadgeEl.className = 'gfx-source snapshot';
-            sourceBadgeEl.textContent = '● Snapshot data (server offline fallback)';
+            sourceBadgeEl.textContent = 'Snapshot data';
             sourceBadgeEl.title = 'Using embedded js/gfx_preview_data.js snapshot' + (when ? ' · ' + when : '');
         } else {
             sourceBadgeEl.className = 'gfx-source';
-            sourceBadgeEl.textContent = 'No data available';
+            sourceBadgeEl.textContent = 'No data';
         }
     }
 
@@ -282,7 +277,7 @@
     async function loadData(opts) {
         if (loadingData) return;
         loadingData = true;
-        setText(sourceBadgeEl, 'Loading data…');
+        setText(sourceBadgeEl, 'Loading…');
         let live = null;
         try { live = await fetchLiveData(); } catch (e) { live = null; }
         if (live) {
@@ -512,7 +507,7 @@
         if (!uploads.length) {
             const empty = document.createElement('div');
             empty.className = 'file-empty';
-            empty.textContent = 'No files uploaded yet. Upload a head, hat, body, weapon, mount or companion sheet to preview it over the default character.';
+            empty.textContent = 'No files uploaded yet.';
             fileListEl.appendChild(empty);
             return;
         }
@@ -528,9 +523,13 @@
             name.title = upload.name + ' · ' + upload.w + '×' + upload.h + 'px';
             const rm = document.createElement('button');
             rm.type = 'button';
-            rm.className = 'gfx-btn ghost danger file-remove';
-            rm.textContent = '✕';
+            rm.className = 'gfx-btn plain small file-remove';
             rm.title = 'Remove file';
+            const rmIcon = document.createElement('img');
+            rmIcon.className = 'sq-icon';
+            rmIcon.src = ICON_SQUARE.red;
+            rmIcon.alt = 'Remove';
+            rm.appendChild(rmIcon);
             rm.addEventListener('click', function () { removeUpload(upload); });
             top.appendChild(name);
             top.appendChild(rm);
@@ -1179,8 +1178,14 @@
             }
         }
         if (playBtn) {
-            const label = state.playing ? '⏸ Pause' : '▶ Play';
-            if (playBtn.textContent !== label) playBtn.textContent = label;
+            const paused = !state.playing;
+            const label = paused ? 'Play' : 'Pause';
+            if (playLabelEl) setText(playLabelEl, label);
+            else if (playBtn.textContent !== label) playBtn.textContent = label;
+            const iconSrc = paused ? ICON_SQUARE.green : ICON_SQUARE.yellow;
+            if (playIconEl && playIconEl.getAttribute('src') !== iconSrc) playIconEl.setAttribute('src', iconSrc);
+            const tip = paused ? 'Play' : 'Pause';
+            if (playBtn.title !== tip) playBtn.title = tip;
         }
         if (mountNoteEl) {
             const showNote = info.mountActive ? '' : 'none';
